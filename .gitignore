@@ -1,0 +1,13 @@
+node_modules/
+*.log
+
+# 开发时的截图与一次性调试脚本
+dev/shots/
+dev/shots2/
+dev/shots-m/
+dev/shots-st/
+dev/shots-*/
+dev/_debug*.mjs
+
+.DS_Store
+Thumbs.db

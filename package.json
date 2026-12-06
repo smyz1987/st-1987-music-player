@@ -1,0 +1,17 @@
+{
+    "name": "st-1987-music-player",
+    "version": "1.0.0",
+    "private": true,
+    "type": "module",
+    "description": "1987音乐播放器：SillyTavern 扩展 + 可选的服务端音源引擎（多平台链接导入、多音源换源、歌词）",
+    "scripts": {
+        "test": "node --test \"test/unit/*.test.mjs\"",
+        "dev": "node dev/server.mjs",
+        "e2e": "node dev/e2e-ui.mjs",
+        "gen": "node scripts/gen-client-lib.mjs",
+        "install-plugin": "node scripts/install-plugin.mjs"
+    },
+    "engines": {
+        "node": ">=20"
+    }
+}

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>1987音乐播放器 · 界面测试页</title>
+    <!-- 借用酒馆真实的样式表，看看有没有互相干扰 -->
+    <link rel="stylesheet" href="/ststyle.css">
+    <link rel="stylesheet" href="/stcss/mobile-styles.css">
+    <link rel="stylesheet" href="/stcss/popup.css">
+    <!-- 酒馆加载扩展时就是按 manifest.css 加这么一个 link -->
+    <link rel="stylesheet" href="/scripts/extensions/third-party/st-1987-music-player/style.css">
+    <script src="/stlib/jquery-3.5.1.min.js"></script>
+    <script src="/stlib/toastr.min.js"></script>
+    <style>
+        :root {
+            --SmartThemeBodyColor: #e6e6e6;
+            --SmartThemeEmColor: #c9a0ff;
+            --SmartThemeUnderlineColor: #6875a5;
+            --SmartThemeQuoteColor: #85b1ff;
+            --SmartThemeBlurTintColor: rgba(23, 23, 23, 0.61);
+            --SmartThemeChatTintColor: rgba(23, 23, 23, 0.71);
+            --SmartThemeUserMesBlurTintColor: rgba(35, 56, 68, 0.71);
+            --SmartThemeUserMesTintColor: rgba(35, 56, 68, 0.71);
+            --SmartThemeBorderColor: rgba(89, 65, 89, 0.61);
+            --SmartThemeShadowColor: rgba(0, 0, 0, 0.45);
+            --mainFontFamily: 'Noto Sans', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            --mainFontSize: 15px;
+            --black30a: rgba(0, 0, 0, 0.3);
+            --black70a: rgba(0, 0, 0, 0.7);
+            --animation-duration-2x: 0.4s;
+        }
+        html, body { height: 100%; }
+        body { margin: 0; background: linear-gradient(160deg, #1b1b2a, #22223a); color: var(--SmartThemeBodyColor); font-family: var(--mainFontFamily); }
+        #harness-stage { position: relative; height: calc(100vh - 120px); overflow: hidden; }
+        #harness-bar { position: fixed; left: 0; right: 0; bottom: 0; height: 96px; padding: 10px 14px; box-sizing: border-box; background: rgba(0, 0, 0, 0.55); border-top: 1px solid var(--SmartThemeBorderColor); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; z-index: 5000; }
+        #harness-bar button { font-size: 12px; padding: 3px 9px; }
+        #harness-log { position: fixed; left: 8px; top: 8px; max-width: 46vw; max-height: 40vh; overflow: auto; font: 11px/1.5 Consolas, monospace; background: rgba(0, 0, 0, 0.6); padding: 6px 10px; border-radius: 8px; pointer-events: none; white-space: pre-wrap; z-index: 5001; }
+        #harness-stage.harness-show-settings #extensions_settings2 { display: block; }
+        #extensions_settings2 { display: none; position: absolute; left: 12px; top: 12px; width: min(420px, 86vw); max-height: calc(100% - 24px); overflow: auto; padding: 10px; box-sizing: border-box; background: var(--SmartThemeBlurTintColor); border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; z-index: 50; }
+        #extensions_settings2 .inline-drawer-content { padding: 4px 8px 10px; }
+        #extensionsMenuButton { display: none; }
+        .toastr-box { font-size: 12px; }
+    </style>
+</head>
+<body>
+    <div id="harness-stage">
+        <div id="extensions_settings2" class="flex1 wide50p"></div>
+    </div>
+    <div id="harness-log"></div>
+    <div id="harness-bar">
+        <strong>测试页</strong>
+        <button id="h-settings">设置面板</button>
+        <button id="h-chat">打开聊天</button>
+        <button id="h-song">AI 点歌</button>
+        <button id="h-swipe">切换开场白</button>
+        <button id="h-theme">换酒馆主题色</button>
+        <button id="h-mobile">手机尺寸</button>
+        <button id="h-reset">清空测试数据</button>
+        <span id="harness-state" style="opacity:.75"></span>
+    </div>
+    <button id="extensionsMenuButton"></button>
+    <script type="module" src="/dev/harness.js"></script>
+</body>
+</html>

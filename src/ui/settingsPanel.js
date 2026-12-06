@@ -1,0 +1,361 @@
+/**
+ * 1987音乐播放器 —— 酒馆「扩展」抽屉里的设置面板。
+ * 每次 render() 整体重画（设置项不多，省得做双向绑定），事件用 data-act / data-set 委托。
+ */
+
+import { DISPLAY_NAME, VERSION, SOURCE_INFO } from '../constants.js';
+import { icon } from './icons.js';
+import { escapeHtml, downloadText } from '../util.js';
+import { scanSongTags } from '../chat.js';
+
+const SAMPLE_TAG = '那么我为你唱一首吧。[点一首歌: 晴天 - 周杰伦] 希望你喜欢。';
+
+const setPath = (obj, path, value) => {
+    const keys = path.split('.');
+    let cur = obj;
+    for (let i = 0; i < keys.length - 1; i++) cur = cur[keys[i]];
+    cur[keys[keys.length - 1]] = value;
+};
+const getPath = (obj, path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
+
+export function createSettingsPanel({ settings, store, engine, actions = {} }) {
+    const st = settings.state;
+    const root = document.createElement('div');
+    root.id = 'mp1987-settings-root';
+    root.innerHTML = `
+        <div class="inline-drawer wide100p">
+            <div class="inline-drawer-toggle inline-drawer-header">
+                <b>${DISPLAY_NAME}</b>
+                <i class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></i>
+            </div>
+            <div class="inline-drawer-content">
+                <div class="mp1987-setting" id="mp1987-setting-body"></div>
+            </div>
+        </div>
+    `;
+    const body = root.querySelector('#mp1987-setting-body');
+
+    /** @type {Awaited<ReturnType<engine.status>>|null} */
+    let status = null;
+    let statusLoading = false;
+
+    async function refreshStatus() {
+        if (statusLoading) return;
+        statusLoading = true;
+        try {
+            status = await engine.status();
+        } catch {
+            status = null;
+        }
+        statusLoading = false;
+        render();
+    }
+
+    // -------------------------------------------------------------------------
+    // 各分区
+    // -------------------------------------------------------------------------
+
+    const check = (path, label, help = '') =>
+        `<label class="mp1987-set-check"><input type="checkbox" data-set="${path}" ${getPath(st, path) ? 'checked' : ''}><span>${label}</span></label>${help ? `<div class="mp1987-set-help">${help}</div>` : ''}`;
+    const btn = (act, label, extra = '') => `<button type="button" class="menu_button mp1987-btn2" data-act="${act}" ${extra}>${label}</button>`;
+
+    function sectionStatus() {
+        const mode = status ? status.mode : '…';
+        const badge =
+            mode === 'plugin'
+                ? `<span class="mp1987-badge ok">服务端插件 · 已连接 v${escapeHtml(status.pluginVersion || '')}</span>`
+                : mode === 'direct'
+                  ? '<span class="mp1987-badge warn">浏览器直连 · 没装服务端插件</span>'
+                  : '<span class="mp1987-badge">检测中…</span>';
+        const quota = status ? `GD音乐台剩余额度：约 ${status.gdQuota} 次 / 5 分钟` : '';
+        const install =
+            mode === 'direct'
+                ? `<div class="mp1987-install">
+                        不装插件也能用：可以搜索、播放网易云的歌，导入网易云歌单。<br>
+                        想导入 <b>酷狗 / 酷狗概念版 / QQ 音乐 / B 站</b> 的链接，并且全平台换源（VIP 歌更容易找到完整版），需要装服务端插件：
+                        <ol style="margin:6px 0 0;padding-left:20px;line-height:1.8;">
+                            <li>把扩展目录里的 <code>server/1987-music</code> 整个文件夹复制到酒馆根目录的 <code>plugins</code> 文件夹里（和 <code>server.js</code> 同级，没有 <code>plugins</code> 就新建一个）；</li>
+                            <li>确认 <code>config.yaml</code> 里 <code>enableServerPlugins: true</code>；</li>
+                            <li>重启酒馆，刷新页面，再点下面的「重新检测」。</li>
+                        </ol>
+                    </div>`
+                : '';
+        return `
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">${DISPLAY_NAME} <span class="mp1987-set-sub">v${VERSION}</span></div>
+                <div class="mp1987-set-row between">
+                    <div class="mp1987-set-row" style="flex-wrap:wrap;gap:8px">${badge}<span class="mp1987-set-help" style="margin:0">${quota}</span></div>
+                    ${btn('reprobe', '重新检测')}
+                </div>
+                ${install}
+            </div>`;
+    }
+
+    function sectionSources() {
+        const enabled = st.sources || [];
+        const disabled = SOURCE_INFO.filter((s) => !enabled.includes(s.id)).map((s) => s.id);
+        const rows = [...enabled, ...disabled]
+            .map((id, i) => {
+                const s = SOURCE_INFO.find((x) => x.id === id) || { id, name: id, desc: '' };
+                const on = enabled.includes(id);
+                return `<div class="mp1987-src${on ? '' : ' off'}">
+                    <label class="mp1987-set-check" style="flex:0 0 auto;margin:0" title="${on ? '已启用' : '已关闭'}"><input type="checkbox" data-src-toggle="${escapeHtml(id)}" ${on ? 'checked' : ''}></label>
+                    <span class="mp1987-src-name">${escapeHtml(s.name)}</span>
+                    <span class="mp1987-src-desc">${escapeHtml(s.desc)}</span>
+                    <span class="mp1987-src-ops">
+                        <button type="button" class="menu_button mp1987-icon-btn" data-act="src-up" data-id="${escapeHtml(id)}" title="提高优先级" ${!on || i === 0 ? 'disabled' : ''}>${icon('up')}</button>
+                        <button type="button" class="menu_button mp1987-icon-btn" data-act="src-down" data-id="${escapeHtml(id)}" title="降低优先级" ${!on || i === enabled.length - 1 ? 'disabled' : ''}>${icon('down')}</button>
+                    </span>
+                </div>`;
+            })
+            .join('');
+        const custom = (st.customSources || [])
+            .map(
+                (c, i) => `<div class="mp1987-custom-row">
+                    <span class="mp1987-src-name">${escapeHtml(c.name || '自定义音源')}</span>
+                    <span class="mp1987-src-desc" style="min-width:0;word-break:break-all">${escapeHtml(c.base)}（${c.style === 'metowolf' ? 'Meting 原版' : 'injahow 版'}）</span>
+                    <button type="button" class="menu_button mp1987-icon-btn" data-act="custom-del" data-id="${i}" title="删除">${icon('trash')}</button>
+                </div>`,
+            )
+            .join('');
+        return `
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">音源管理 <span class="mp1987-set-sub">从上到下依次尝试；直连平台拿不到完整版时自动换下一家</span></div>
+                <div class="mp1987-set-row" style="flex-direction:column;align-items:stretch;gap:6px">${rows}</div>
+                <div class="mp1987-set-row">${check('playback.alwaysProxy', '音频一律走酒馆中转（个别网络环境下直连被拦时打开）')}</div>
+                <div class="mp1987-set-row">${btn('clear-cache', '清空解析缓存')}</div>
+            </div>
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">自定义公共音源 <span class="mp1987-set-sub">Meting 协议接口，可不填；失效的记得删</span></div>
+                <div class="mp1987-set-help">网上有人免费维护的 Meting 接口，填地址进来就加进「公共音源池」。只要它允许跨域，不装插件也能用。</div>
+                <div class="mp1987-custom-list">${custom}</div>
+                <div class="mp1987-custom-row">
+                    <input type="text" class="text_pole mp1987-custom-name" id="mp1987-custom-name" placeholder="名字（可选）" maxlength="30">
+                    <input type="text" class="text_pole" id="mp1987-custom-base" placeholder="https://xxx.example/meting/?server=:server&type=:type&id=:id&r=:r" spellcheck="false">
+                    <select class="text_pole" id="mp1987-custom-style" style="flex:0 0 auto;width:auto">
+                        <option value="injahow">injahow 版</option>
+                        <option value="metowolf">Meting 原版</option>
+                    </select>
+                    ${btn('custom-add', '添加')}
+                </div>
+            </div>`;
+    }
+
+    function sectionPlayback() {
+        return `
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">播放</div>
+                <div class="mp1987-set-row">${check('playback.autoplayOnStart', '打开酒馆 / 切换聊天时自动开始播放', '前提是列表里有歌，并且浏览器允许自动播放（没和页面交互过时浏览器会拦着，点一下播放键就行）')}</div>
+                <div class="mp1987-set-row">${check('playback.resumePosition', '从上次停下的位置继续播')}</div>
+                <div class="mp1987-set-row">${check('playback.skipTrial', '只有试听版时跳过，直接换下一首')}</div>
+                <div class="mp1987-set-row">${check('playback.autoSkipFailed', '放不出来时自动跳下一首', '连续 3 首都失败就停下，不会把整张列表刷完')}</div>
+                <div class="mp1987-set-row between">
+                    <span class="mp1987-set-label">悬浮播放器</span>
+                    ${btn('toggle-player', st.showPlayer ? '隐藏播放器' : '显示播放器')}
+                    ${btn('reset-pos', '位置复位')}
+                </div>
+            </div>`;
+    }
+
+    function sectionChat() {
+        const sample = scanSongTags(SAMPLE_TAG, st.chat.pattern);
+        const sampleText = sample.length ? sample.map((t) => `${t.title} / ${t.artist || '（没写歌手）'}`).join('；') : '（示例匹配不到任何标签）';
+        return `
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">聊天联动</div>
+                <div class="mp1987-set-row">${check('chat.enabled', '识别点歌标签 <code>[点一首歌: 歌名 - 歌手]</code>', 'AI 回复里出现这个标签就自动加进列表。把这句话发给你的角色卡就能用：「想放歌的时候输出 [点一首歌: 歌名 - 歌手]」')}</div>
+                <div class="mp1987-set-row">${check('chat.autoplay', '点到新歌时自动播放（只在空闲时）')}</div>
+                <div class="mp1987-set-row">${check('chat.scanUser', '也识别你自己发的消息')}</div>
+                <div class="mp1987-set-label" style="margin-top:2px">自定义标签写法（正则，留空用默认；两个分组 = 歌名 / 歌手）</div>
+                <input type="text" class="text_pole wide100p" id="mp1987-chat-pattern" value="${escapeHtml(st.chat.pattern || '')}" placeholder="\\[点一首歌[:：]\\s*(.+)\\s*-\\s*(.+)\\]" spellcheck="false">
+                <div class="mp1987-set-help">示例：<code>[点一首歌: 晴天 - 周杰伦]</code> → ${escapeHtml(sampleText)}</div>
+            </div>`;
+    }
+
+    function sectionBindings() {
+        const chat = actions.chat;
+        if (!chat) return '';
+        const b = chat.bindings();
+        const cur = chat.currentSwipe();
+        const rows = Object.entries(b.openings)
+            .sort((a, c) => Number(a[0]) - Number(c[0]))
+            .map(([idx, id]) => {
+                const t = store.get(id);
+                return `<div class="mp1987-bind-row">
+                    <span class="mp1987-bind-idx">第 ${Number(idx) + 1} 个开场白</span>
+                    <span class="mp1987-bind-name">${t ? `${escapeHtml(t.title)} - ${escapeHtml(t.artist || '未知歌手')}` : '<i>歌已经不在列表里</i>'}</span>
+                    <button type="button" class="menu_button mp1987-icon-btn" data-act="bind-del" data-id="${Number(idx)}" title="解除">${icon('close')}</button>
+                </div>`;
+            })
+            .join('');
+        const silent = b.silent.map((n) => `第 ${n + 1} 个`).join('、');
+        return `
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">开场白 BGM <span class="mp1987-set-sub">只对当前这个聊天生效</span></div>
+                <div class="mp1987-set-help">角色卡有多个开场白时，可以把歌单里的歌绑到某一个开场白上：左右滑到它就自动放那首歌。绑定方法：在播放列表里点某首歌右边的「⋯」→「绑定到当前开场白」。</div>
+                <div class="mp1987-bind-list">${rows || '<div class="mp1987-set-help">还没有绑定。</div>'}</div>
+                <div class="mp1987-set-row between">
+                    <span class="mp1987-set-label">${b.silent.includes(cur) ? `当前是第 ${cur + 1} 个开场白，已设成「安静」` : `当前是第 ${cur + 1} 个开场白`}${silent ? `（安静：${silent}）` : ''}</span>
+                    ${btn('silent-toggle', b.silent.includes(cur) ? '取消「安静」' : '把这个开场白设成「安静」')}
+                </div>
+            </div>`;
+    }
+
+    function sectionData() {
+        return `
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">数据 <span class="mp1987-set-sub">列表里有 ${store.length} 首</span></div>
+                <div class="mp1987-set-row">
+                    ${btn('export', '导出歌单')}
+                    ${btn('import', '导入歌单')}
+                    ${btn('clear', '清空列表')}
+                    ${btn('reset-all', '恢复默认设置', 'style="margin-left:auto"')}
+                </div>
+                <div class="mp1987-set-help">歌单和设置都保存在酒馆的 settings.json 里，跟着备份走。导出的 JSON 可以分享给别人导入。</div>
+            </div>`;
+    }
+
+    function render() {
+        body.innerHTML = [sectionStatus(), sectionSources(), sectionPlayback(), sectionChat(), sectionBindings(), sectionData()].join('');
+    }
+
+    // -------------------------------------------------------------------------
+    // 事件
+    // -------------------------------------------------------------------------
+
+    const fileImport = () => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,.txt,application/json,text/plain';
+        input.onchange = async () => {
+            const file = input.files?.[0];
+            if (!file) return;
+            const r = store.importText(await file.text());
+            actions.toast?.(r.error ? r.error : `导入了 ${r.added} 首${r.dup ? `，${r.dup} 首重复已跳过` : ''}`, r.error ? 'error' : r.added ? 'success' : 'info');
+            render();
+        };
+        input.click();
+    };
+
+    body.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.matches('input[type="checkbox"][data-set]')) {
+            setPath(st, t.dataset.set, t.checked);
+            settings.save();
+            render();
+        } else if (t.matches('input[data-src-toggle]')) {
+            const id = t.dataset.srcToggle;
+            const list = st.sources.filter((x) => x !== id);
+            if (t.checked) list.push(id);
+            st.sources = list;
+            settings.save();
+            render();
+        }
+    });
+    body.addEventListener('input', (e) => {
+        if (e.target.id === 'mp1987-chat-pattern') {
+            st.chat.pattern = e.target.value;
+            settings.save();
+        }
+    });
+
+    body.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-act]');
+        if (!b) return;
+        const act = b.dataset.act;
+        const id = b.dataset.id;
+        switch (act) {
+            case 'reprobe':
+                status = null;
+                render();
+                await engine.reprobe();
+                await refreshStatus();
+                actions.onEngineChange?.();
+                break;
+            case 'src-up':
+            case 'src-down': {
+                const list = [...st.sources];
+                const i = list.indexOf(id);
+                const j = act === 'src-up' ? i - 1 : i + 1;
+                if (i >= 0 && j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+                st.sources = list;
+                settings.save();
+                render();
+                break;
+            }
+            case 'custom-add': {
+                const base = body.querySelector('#mp1987-custom-base')?.value.trim() || '';
+                if (!/^https?:\/\/[^\s]+$/i.test(base)) {
+                    actions.toast?.('地址要以 http:// 或 https:// 开头', 'error');
+                    return;
+                }
+                const name = body.querySelector('#mp1987-custom-name')?.value.trim() || '';
+                const style = body.querySelector('#mp1987-custom-style')?.value || 'injahow';
+                st.customSources = [...(st.customSources || []), { name, base, style }];
+                settings.save();
+                await engine.clearCaches();
+                render();
+                actions.toast?.('已添加自定义音源', 'success');
+                break;
+            }
+            case 'custom-del': {
+                const list = [...(st.customSources || [])];
+                list.splice(Number(id), 1);
+                st.customSources = list;
+                settings.save();
+                await engine.clearCaches();
+                render();
+                break;
+            }
+            case 'clear-cache': {
+                const r = await engine.clearCaches();
+                actions.toast?.(r?.ok ? '解析缓存已清空' : r?.message || '清空失败', r?.ok ? 'success' : 'error');
+                break;
+            }
+            case 'toggle-player':
+                actions.togglePlayer?.();
+                render();
+                break;
+            case 'reset-pos':
+                actions.resetPosition?.();
+                break;
+            case 'export':
+                downloadText(`1987歌单-${new Date().toISOString().slice(0, 10)}.json`, store.toJSON());
+                break;
+            case 'import':
+                fileImport();
+                break;
+            case 'clear':
+                if (await actions.confirmClear?.()) render();
+                break;
+            case 'reset-all':
+                if (await actions.confirmReset?.()) {
+                    status = null;
+                    render();
+                }
+                break;
+            case 'bind-del':
+                actions.chat?.unbindOpening(Number(id));
+                render();
+                break;
+            case 'silent-toggle':
+                actions.chat?.toggleSilent(actions.chat.currentSwipe());
+                render();
+                break;
+            default:
+                break;
+        }
+    });
+
+    render();
+    refreshStatus();
+
+    return {
+        root,
+        render,
+        refreshStatus,
+        destroy() {
+            root.remove();
+        },
+    };
+}
