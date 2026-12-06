@@ -42,6 +42,9 @@ function makeHost() {
         // 有的酒馆版本没有 generateRaw，用命名空间取，缺了也只是 undefined，不会让扩展整体加载失败
         generateRaw: STScript.generateRaw,
         generateQuietPrompt: STScript.generateQuietPrompt,
+        setExtensionPrompt: STScript.setExtensionPrompt,
+        extensionPromptTypes: STScript.extension_prompt_types,
+        extensionPromptRoles: STScript.extension_prompt_roles,
         eventSource,
         eventTypes: event_types,
         toastr: typeof toastr !== 'undefined' ? toastr : null,

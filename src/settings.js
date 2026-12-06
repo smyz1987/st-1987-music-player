@@ -15,7 +15,7 @@ export const DEFAULT_PLAYBACK = Object.freeze({
     autoSkipFailed: true,
     alwaysProxy: false,
 });
-export const DEFAULT_CHAT = Object.freeze({ enabled: true, autoplay: true, scanUser: false, pattern: '', smartPick: false, smartPickGap: 3 });
+export const DEFAULT_CHAT = Object.freeze({ enabled: true, autoplay: true, scanUser: false, pattern: '', smartPick: true, promptInjectMigrated: false });
 
 export function defaultSettings() {
     return {
@@ -61,8 +61,13 @@ function mergeDefaults(base, saved) {
 function sanitize(state) {
     if (!Array.isArray(state.tracks)) state.tracks = [];
     if (!THEME_IDS.includes(state.theme)) state.theme = 'dihua';
-    if (!Array.isArray(state.sources) || state.sources.length === 0) state.sources = SOURCE_INFO.map((s) => s.id);
+    if (!Array.isArray(state.sources)) state.sources = SOURCE_INFO.map((s) => s.id);
     if (!Array.isArray(state.customSources)) state.customSources = [];
+    // 1.5.0：自动配乐改成跟正文一起生成，不再额外调用模型；老配置一次性打开
+    if (!state.chat.promptInjectMigrated) {
+        state.chat.smartPick = true;
+        state.chat.promptInjectMigrated = true;
+    }
     state.history = (Array.isArray(state.history) ? state.history : []).filter((h) => h && h.id).slice(0, 50);
     state.searchHistory = (Array.isArray(state.searchHistory) ? state.searchHistory : []).filter((s) => typeof s === 'string' && s.trim()).slice(0, 10);
     const offset = Number(state.lyric?.offset);
@@ -71,8 +76,6 @@ function sanitize(state) {
     state.lyric.fontSize = Number.isFinite(fontSize) ? Math.max(12, Math.min(20, Math.round(fontSize))) : 14;
     const lineGap = Number(state.lyric?.lineGap);
     state.lyric.lineGap = Number.isFinite(lineGap) ? Math.max(1, Math.min(2, Math.round(lineGap * 10) / 10)) : 1.3;
-    const smartGap = Number(state.chat?.smartPickGap);
-    state.chat.smartPickGap = Number.isFinite(smartGap) ? Math.max(0, Math.min(60, Math.round(smartGap))) : 3;
     state.modeHintDismissed = Boolean(state.modeHintDismissed);
     return state;
 }

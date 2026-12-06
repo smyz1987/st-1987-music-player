@@ -194,6 +194,7 @@ export function createApp(host) {
             settingsPanel?.render();
         },
         onNeedPlugin: () => openSettings(),
+        onSettingsChanged: () => chat?.syncSmartPrompt(),
         onEngineChange: () => {
             panels?.setEngineMode?.(engine.mode);
         },

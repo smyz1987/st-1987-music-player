@@ -71,7 +71,28 @@ export function createChatIntegration({ host, settings, store, player, toast = (
     let lastSwipe = null;
     let started = false;
     let smartBusy = false;
-    let lastSmartAt = 0;
+
+    /** 配乐提示：跟着正文一起生成，不额外请求模型。 */
+    const BGM_PROMPT_KEY = '1987music-bgm-prompt';
+    const BGM_PROMPT = [
+        '【配乐】写正文时顺便判断当前场景需不需要音乐。需要的话，在回复最后单独加一行：[点一首歌: 歌名 - 歌手]。',
+        '歌名要真实存在、能在音乐平台搜到；不确定就不要写，不要每轮都写，也不要解释这一行。',
+    ].join('\n');
+
+    function syncSmartPrompt() {
+        if (typeof host.setExtensionPrompt !== 'function') return;
+        const on = Boolean(cfg().smartPick && cfg().enabled);
+        const position = host.extensionPromptTypes?.IN_PROMPT ?? 0;
+        const role = host.extensionPromptRoles?.SYSTEM ?? 0;
+        host.setExtensionPrompt(BGM_PROMPT_KEY, on ? BGM_PROMPT : '', position, 0, false, role);
+    }
+
+    function syncSmartPromptOff() {
+        if (typeof host.setExtensionPrompt !== 'function') return;
+        const position = host.extensionPromptTypes?.IN_PROMPT ?? 0;
+        const role = host.extensionPromptRoles?.SYSTEM ?? 0;
+        host.setExtensionPrompt(BGM_PROMPT_KEY, '', position, 0, false, role);
+    }
 
     const ctx = () => host.getContext?.() || {};
     const chat = () => (Array.isArray(ctx().chat) ? ctx().chat : null);
@@ -282,7 +303,6 @@ export function createChatIntegration({ host, settings, store, player, toast = (
                 track = added[0] || store.all.find((t) => norm(t.title) === norm(pick.title)) || null;
             }
             if (!track) return null;
-            lastSmartAt = Date.now();
             toast(`AI 配乐：${track.title}${track.artist ? ` - ${track.artist}` : ''}`, 'info');
             // 这个功能本身就是「按剧情自动放」，不受「点歌自动播放」开关影响
             if (autoplay && isVisible() && player.track?.id !== track.id) player.play(track.id);
@@ -294,15 +314,6 @@ export function createChatIntegration({ host, settings, store, player, toast = (
         } finally {
             smartBusy = false;
         }
-    }
-
-    /** 自动触发：间隔没到就不调模型，避免每句话都烧一次额度。 */
-    function maybeSmartPick() {
-        if (!cfg().smartPick) return;
-        const gap = Math.max(1, Number(cfg().smartPickGap) || 0) * 60000;
-        if (Date.now() - lastSmartAt < Math.max(60000, gap)) return;
-        lastSmartAt = Date.now();
-        smartPickNow({ autoplay: true });
     }
 
     function onMessage(id, { user = false } = {}) {
@@ -323,11 +334,7 @@ export function createChatIntegration({ host, settings, store, player, toast = (
                 const msg = chat()?.[id];
                 if (!msg) return;
                 if (!user && msg.is_user) return;
-                const text = msg.mes || '';
-                const hasTag = scanSongTags(text, cfg().pattern).length > 0;
-                scanAndAdd(text, { autoplay: isLast });
-                // 没写点歌标签时，才让 AI 按剧情自动挑一首
-                if (isLast && !user && !hasTag) maybeSmartPick();
+                scanAndAdd(msg.mes || '', { autoplay: isLast });
             }, 2000),
         );
     }
@@ -354,14 +361,16 @@ export function createChatIntegration({ host, settings, store, player, toast = (
         on(t.USER_MESSAGE_RENDERED, (id) => onMessage(id, { user: true }));
         on(t.CHAT_CHANGED, () => {
             lastSwipe = null;
-            lastSmartAt = 0;
             setTimeout(() => checkOpeningBGM({ startup: true }), 500);
         });
+        syncSmartPrompt();
         setTimeout(() => checkOpeningBGM({ startup: true }), 800);
     }
 
     function stop() {
         started = false;
+        // 扩展关了 / 重载时把注入的配乐提示撤掉，别留在正文提示里
+        syncSmartPromptOff();
         for (const [type, fn] of handlers) host.eventSource?.removeListener?.(type, fn);
         handlers.length = 0;
         for (const timer of scanTimers.values()) clearTimeout(timer);
@@ -380,6 +389,7 @@ export function createChatIntegration({ host, settings, store, player, toast = (
         currentSwipe,
         scanAndAdd,
         smartPickNow,
+        syncSmartPrompt,
         /** 刚打开聊天 / 切换聊天时应该自动播放吗（没有任何开场白绑定时）。 */
         recheck: (opts) => checkOpeningBGM(opts),
         get started() {

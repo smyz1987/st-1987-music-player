@@ -226,13 +226,8 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
                 <div class="mp1987-set-title">聊天联动</div>
                 <div class="mp1987-set-row">${check('chat.enabled', '识别点歌标签 <code>[点一首歌: 歌名 - 歌手]</code>', 'AI 回复里出现这个标签就自动加进列表。把这句话发给你的角色卡就能用：「想放歌的时候输出 [点一首歌: 歌名 - 歌手]」')}</div>
                 <div class="mp1987-set-row">${check('chat.autoplay', '点到新歌时自动播放（只在空闲时）')}</div>
-                <div class="mp1987-set-row">${check('chat.smartPick', '根据剧情自动选歌（会调用一次模型）', 'AI 回复里没有点歌标签时，让它看最近几段剧情，从歌单里挑一首最贴合的；歌单里没有就推荐一首真实存在的歌。默认关闭，避免意外消耗额度。')}</div>
-                <div class="mp1987-set-row between">
-                    <span class="mp1987-set-label">自动选歌最短间隔</span>
-                    <input type="number" class="text_pole" id="mp1987-smart-gap" min="0" max="60" step="1" value="${Math.max(0, Math.min(60, Math.round(Number(st.chat.smartPickGap) || 0)))}" style="width:72px">
-                    <span class="mp1987-set-help" style="margin:0">分钟</span>
-                </div>
-                <div class="mp1987-set-row">${btn('smart-try', '现在分析剧情选一首')}</div>
+                <div class="mp1987-set-row">${check('chat.smartPick', '让 AI 在正文末尾顺带点歌（同一轮生成，不额外调用模型）', '开启后会在正文提示里附带一句很短的配乐指令：AI 觉得当前气氛合适，就在回复最后加一行 [点一首歌: 歌名 - 歌手]。它和正文一起生成，不会单独请求模型；不想要这行就关掉。')}</div>
+                <div class="mp1987-set-row">${btn('smart-try', '单独试一次（会额外调用一次模型）')}</div>
                 <div class="mp1987-set-row">${check('chat.scanUser', '也识别你自己发的消息')}</div>
                 <div class="mp1987-set-label" style="margin-top:2px">自定义标签写法（正则，留空用默认；两个分组 = 歌名 / 歌手）</div>
                 <input type="text" class="text_pole wide100p" id="mp1987-chat-pattern" value="${escapeHtml(st.chat.pattern || '')}" placeholder="\\[点一首歌[:：]\\s*(.+)\\s*-\\s*(.+)\\]" spellcheck="false">
@@ -310,6 +305,7 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
         if (t.matches('input[type="checkbox"][data-set]')) {
             setPath(st, t.dataset.set, t.checked);
             settings.save();
+            actions.onSettingsChanged?.();
             render();
         } else if (t.matches('input[data-src-toggle]')) {
             const id = t.dataset.srcToggle;
@@ -347,10 +343,6 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
             if (val) val.textContent = st.lyric.lineGap.toFixed(1);
             settings.save();
             actions.onLyricStyle?.();
-        } else if (e.target.id === 'mp1987-smart-gap') {
-            const v = Number(e.target.value);
-            st.chat.smartPickGap = Number.isFinite(v) ? Math.max(0, Math.min(60, Math.round(v))) : 3;
-            settings.save();
         }
     });
 
