@@ -430,7 +430,7 @@ export function createPanelsView({ view, player, store, settings, engine, action
 
     function renderSearch() {
         if (!searchResult) {
-            searchList.innerHTML = `<div class="mp1987-empty">${engine.mode === 'direct' ? '没装服务端插件：这里只能搜网易云和 JOOX。<br>装上插件后可以同时搜酷狗 / 酷我 / QQ / B站。' : '输入歌名或歌手，回车搜索。<br>点结果直接播放，点 + 只加入列表。'}</div>`;
+            searchList.innerHTML = `<div class="mp1987-empty">${engine.mode === 'direct' ? '没装服务端插件：这里只能搜网易云、JOOX 和 iTunes 试听。<br>装上插件后可以同时搜酷狗 / 酷我 / QQ / B站 / Audius。' : '输入歌名或歌手，回车搜索。<br>点结果直接播放，点 + 只加入列表。'}</div>`;
             return;
         }
         const groups = searchResult.groups || {};

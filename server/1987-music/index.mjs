@@ -28,7 +28,7 @@ export const info = {
     description: '1987音乐播放器的服务端引擎：多平台链接导入（网易云 / 酷狗 / 酷狗概念版 / QQ 音乐 / B 站）、多音源换源、歌词、音频中转',
 };
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const STREAM_PATH = '/api/plugins/1987-music/stream';
 
 /** 给设置面板「音源管理」用的说明。 */
@@ -39,6 +39,8 @@ export const SOURCE_INFO = [
     { id: 'public', name: '公共音源池', desc: '4 家免费 Meting 接口，当网易云的备用线路；不装插件时扩展靠它工作' },
     { id: 'bilibili', name: '哔哩哔哩', desc: '视频的音频。翻唱 / 鬼畜 / 纯音乐 / 小众曲的兜底曲库' },
     { id: 'gdstudio', name: 'GD音乐台', desc: '原版播放器用的聚合接口，有限额（5 分钟 50 次），joox / B 站曲库兜底' },
+    { id: 'audius', name: 'Audius', desc: '免费独立音乐库，完整版；中文歌多为用户上传的翻唱 / 现场（需插件）' },
+    { id: 'itunes', name: 'iTunes 试听', desc: 'Apple 公开曲库，主流歌基本都有，但只有 30 秒试听片段，只当最后兜底' },
 ];
 
 // 同时最多 4 个解析任务，免得一次把上游平台打急了

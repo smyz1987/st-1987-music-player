@@ -33,6 +33,8 @@ export function normalizeTrack(input = {}) {
         else if (ids.qq?.mid || ids.qq?.id) platform = 'qq';
         else if (ids.bilibili?.bvid) platform = 'bilibili';
         else if (ids.kuwo?.rid) platform = 'kuwo';
+        else if (ids.audius?.id) platform = 'audius';
+        else if (ids.itunes?.id) platform = 'itunes';
         else if (input.url) platform = 'direct';
         else platform = 'manual';
     }

@@ -28,6 +28,8 @@ const GD_CAPACITY = 44;
 const GD_WINDOW = 5 * 60 * 1000;
 
 const KIND_NAME = { playlist: '歌单', album: '专辑', song: '单曲', artist: '歌手' };
+/** iTunes 试听：港区 / 日区 / 美区的华语曲库最全，接口带跨域头。 */
+const ITUNES_COUNTRIES = ['hk', 'jp', 'us'];
 
 const fixCover = (u) => String(u || '').replace(/^http:\/\//i, 'https://').replace('{size}', '400');
 const cut = (s, n) => {
@@ -194,6 +196,48 @@ export function createDirect(settings) {
     }
 
     // -------------------------------------------------------------------------
+    // iTunes 试听（最后兜底，只有 30 秒）
+    // -------------------------------------------------------------------------
+
+    async function itunesSearch(keyword, limit) {
+        const jobs = ITUNES_COUNTRIES.map(async (country) => {
+            try {
+                const url = `https://itunes.apple.com/search?term=${encodeURIComponent(keyword)}&media=music&entity=song&limit=${Math.min(limit, 10)}&country=${country}`;
+                const r = await fetchWithTimeout(url, { cache: 'no-store' }, 10000);
+                if (!r.ok) return [];
+                const data = await r.json();
+                return Array.isArray(data?.results) ? data.results : [];
+            } catch {
+                return [];
+            }
+        });
+        const lists = await Promise.all(jobs);
+        const seen = new Set();
+        const out = [];
+        for (const it of lists.flat()) {
+            if (!it?.previewUrl || !it?.trackId) continue;
+            const title = String(it.trackName || '').trim();
+            if (!title) continue;
+            const key = `${title}|${it.artistName || ''}`.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({
+                source: 'itunes',
+                via: 'itunes',
+                title,
+                artist: String(it.artistName || '').trim(),
+                album: String(it.collectionName || '').trim(),
+                duration: 0,
+                cover: String(it.artworkUrl100 || '').replace('100x100', '400x400'),
+                ids: { id: String(it.trackId), itunes: { id: String(it.trackId), preview: String(it.previewUrl) } },
+                _preview: String(it.previewUrl),
+            });
+            if (out.length >= limit) break;
+        }
+        return out;
+    }
+
+    // -------------------------------------------------------------------------
     // GD音乐台
     // -------------------------------------------------------------------------
 
@@ -254,6 +298,17 @@ export function createDirect(settings) {
                 /* ignore */
             }
         }
+        if (enabled('itunes')) {
+            try {
+                const itunes = await itunesSearch(keyword, limit);
+                if (itunes.length) {
+                    groups.itunes = itunes.map((c) => brief(c, reference ? pickBest(reference, [c], { min: 0 }).bestScore : 0));
+                    order.push('itunes');
+                }
+            } catch {
+                /* ignore */
+            }
+        }
         return { ok: true, keyword, groups, order };
     }
 
@@ -301,6 +356,9 @@ export function createDirect(settings) {
 
         // 1. 直链
         if (track.url) push({ source: 'direct', via: 'direct', url: track.url, backups: [], bitrate: 0, size: 0, duration: track.duration || 0, trial: false, verified: false, total: 0, directOk: true });
+        // 从搜索结果里直接选中的 iTunes 试听
+        const itPreview = track.ids?.itunes?.preview;
+        if (itPreview) push({ source: 'itunes', via: 'itunes', url: itPreview, backups: [], bitrate: 0, size: 0, duration: 0, trial: true, verified: false, total: 0, directOk: true });
 
         // 2. 网易云 id 直取（每家公共音源各试一次，拿到两条就够）
         const neId = track.ids?.netease?.id;
@@ -347,6 +405,22 @@ export function createDirect(settings) {
                     notes.push(`GD音乐台：${cut(err.message, 60)}`);
                     break;
                 }
+            }
+        }
+
+        // 5. iTunes 30 秒试听：主流平台都拿不到时，至少让人听到一段
+        if (enabled('itunes') && !streams.some((s) => s.verified && !s.trial)) {
+            try {
+                const list = await itunesSearch(searchKeyword(track), 10);
+                if (list.length) {
+                    const { best, all } = pickBest(track, list, { min: 65 });
+                    matches.itunes = all.slice(0, 12).map((x) => brief(x.cand, x.score));
+                    if (best) {
+                        push({ source: 'itunes', via: 'itunes', url: best._preview, backups: [], bitrate: 0, size: 0, duration: 0, trial: true, verified: false, total: 0, directOk: true });
+                    }
+                }
+            } catch (err) {
+                notes.push(`iTunes：${cut(err.message, 60)}`);
             }
         }
 

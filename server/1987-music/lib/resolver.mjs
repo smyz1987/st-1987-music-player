@@ -15,6 +15,8 @@
  *   public    公共 Meting 音源池（网易云的备用线路 + 导入 / 歌词）
  *   bilibili  B 站视频音频（翻唱 / 小众曲库）
  *   gdstudio  GD音乐台（joox / B 站，有频率限制，兜底）
+ *   audius    Audius 免费曲库（独立音乐 / 用户上传，完整版）
+ *   itunes    iTunes 试听片段（主流曲库全，但只有 30 秒，最后兜底）
  */
 
 import { probeAudio, HttpError } from './http.mjs';
@@ -26,11 +28,15 @@ import * as qq from './platforms/qq.mjs';
 import * as publicSources from './platforms/public.mjs';
 import * as gd from './platforms/gdstudio.mjs';
 import * as bili from './platforms/bilibili.mjs';
+import * as audius from './platforms/audius.mjs';
+import * as itunes from './platforms/itunes.mjs';
 
-export const ALL_SOURCES = ['kugou', 'kuwo', 'netease', 'public', 'bilibili', 'gdstudio'];
+export const ALL_SOURCES = ['kugou', 'kuwo', 'netease', 'public', 'bilibili', 'gdstudio', 'audius', 'itunes'];
 export const DEFAULT_SOURCES = [...ALL_SOURCES];
 /** 能参与「搜索换源」的平台（public 是网易云的备用线路，不是独立曲库）。 */
 const SEARCHABLE = ['kugou', 'kuwo', 'netease', 'bilibili'];
+/** 兜底源：Audius 接口慢、iTunes 只有试听，只在前面的平台都失败后才搜，避免拖慢正常解析。 */
+const FALLBACK = ['audius', 'itunes'];
 
 const CACHE_TTL = 8 * 60 * 1000;
 const CACHE_MAX = 600;
@@ -129,6 +135,10 @@ async function search(source, keyword, limit, usePublic) {
             return publicSearch(keyword, limit);
         case 'bilibili':
             return bili.search(keyword, { limit });
+        case 'audius':
+            return audius.search(keyword, { limit });
+        case 'itunes':
+            return itunes.search(keyword, { limit });
         default:
             return [];
     }
@@ -177,6 +187,10 @@ async function attempt(source, cand, expectedDuration, usePublic) {
             return bili.getStream(cand);
         case 'gdstudio':
             return gd.getStream(cand);
+        case 'audius':
+            return audius.getStream(cand);
+        case 'itunes':
+            return itunes.getStream(cand);
         case 'netease': {
             let direct = null;
             try {
@@ -221,6 +235,8 @@ function idCandidates(track, sources) {
     if (ids.bilibili?.bvid) out.push(mk('bilibili', ids.bilibili));
     if (ids.kuwo?.rid) out.push(mk('kuwo', ids.kuwo));
     if (ids.netease?.id) out.push(mk('netease', ids.netease));
+    if (ids.audius?.id) out.push(mk('audius', ids.audius));
+    if (ids.itunes?.preview) out.push(mk('itunes', ids.itunes));
     out.sort((a, b) => sources.indexOf(a.source) - sources.indexOf(b.source));
     return out;
 }
@@ -330,6 +346,30 @@ export async function resolveTrack(track, opts = {}) {
         }
     }
 
+    // 5. 兜底源：Audius 免费完整版（独立音乐 / 用户上传）
+    if (enabled('audius') && deep && !hasFull()) {
+        try {
+            const list = await audius.search(keyword, { limit: 10 });
+            const { best, all } = pickBest(track, list, { min: 70 });
+            if (all.length) matches.audius = all.slice(0, 8).map((x) => pruneMatch(brief(x.cand, x.score)));
+            if (best) await add(await audius.getStream(best), 'audius');
+        } catch (err) {
+            notes.push(`audius: ${err.message}`);
+        }
+    }
+
+    // 6. 最后才是 iTunes 30 秒试听
+    if (enabled('itunes') && deep && !hasFull()) {
+        try {
+            const list = await itunes.search(keyword, { limit: 10 });
+            const { best, all } = pickBest(track, list, { min: 70 });
+            if (all.length) matches.itunes = all.slice(0, 8).map((x) => pruneMatch(brief(x.cand, x.score)));
+            if (best) await add(await itunes.getStream(best), 'itunes');
+        } catch (err) {
+            notes.push(`itunes: ${err.message}`);
+        }
+    }
+
     // 排序：验证过且完整 > 验证过的试听 > 没验证过；同档按码率
     streams.sort((a, b) => {
         const rank = (s) => (s.verified ? (s.trial ? 1 : 0) : 2);
@@ -337,7 +377,8 @@ export async function resolveTrack(track, opts = {}) {
     });
 
     const result = {
-        ok: good().length > 0,
+        // 有验证过的完整版最好；只有试听片段也算能播（前端「只有试听版时跳过」的开关再决定要不要放）
+        ok: streams.some((s) => s.verified),
         trialOnly: good().length === 0 && streams.some((s) => s.verified && s.trial),
         streams,
         matches,
@@ -354,7 +395,7 @@ export async function resolveTrack(track, opts = {}) {
 export async function listMatches(track, { sources = DEFAULT_SOURCES, limit = 12 } = {}) {
     const usePublic = sources.includes('public');
     const keyword = searchKeyword(track);
-    const platforms = sources.filter((s) => SEARCHABLE.includes(s));
+    const platforms = sources.filter((s) => [...SEARCHABLE, ...FALLBACK].includes(s));
     const results = await settleAll(platforms, async (p) => {
         try {
             return { p, list: await search(p, keyword, limit, usePublic) };
@@ -374,7 +415,7 @@ export async function listMatches(track, { sources = DEFAULT_SOURCES, limit = 12
 /** 跨平台搜索（给“搜索添加”用）。返回按平台分组的结果。 */
 export async function searchAll(keyword, { sources = DEFAULT_SOURCES, limit = 10, reference } = {}) {
     const usePublic = sources.includes('public');
-    const platforms = sources.filter((s) => [...SEARCHABLE, 'qq'].includes(s));
+    const platforms = sources.filter((s) => [...SEARCHABLE, ...FALLBACK, 'qq'].includes(s));
     const results = await settleAll(platforms, async (p) => {
         try {
             return { p, list: p === 'qq' ? await qq.search(keyword, { limit }) : await search(p, keyword, limit, usePublic) };

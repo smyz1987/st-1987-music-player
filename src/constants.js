@@ -2,7 +2,7 @@
  * 1987音乐播放器 —— 常量。
  */
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const DISPLAY_NAME = '1987音乐播放器';
 
 /** 酒馆 extension_settings 里存放本扩展数据的键名。 */
@@ -50,6 +50,8 @@ export const SOURCE_INFO = [
     { id: 'public', name: '公共音源池', desc: '4 家免费 Meting 接口，当网易云的备用线路；不装插件时扩展靠它工作' },
     { id: 'bilibili', name: '哔哩哔哩', desc: '视频的音频。翻唱 / 鬼畜 / 纯音乐 / 小众曲的兜底曲库' },
     { id: 'gdstudio', name: 'GD音乐台', desc: '原版播放器用的聚合接口，有限额（5 分钟 50 次），joox / B 站曲库兜底' },
+    { id: 'audius', name: 'Audius', desc: '免费独立音乐库，完整版；中文歌多为用户上传的翻唱 / 现场（需插件）' },
+    { id: 'itunes', name: 'iTunes 试听', desc: 'Apple 公开曲库，主流歌基本都有，但只有 30 秒试听片段，只当最后兜底' },
 ];
 
 export const PLATFORM_NAMES = {
@@ -60,6 +62,8 @@ export const PLATFORM_NAMES = {
     bilibili: 'B站',
     joox: 'JOOX',
     gdstudio: 'GD音乐台',
+    audius: 'Audius',
+    itunes: 'iTunes 试听',
     direct: '直链',
     manual: '手动',
     public: '公共源',
@@ -81,6 +85,8 @@ export const VIA_NAMES = {
     injahow: 'injahow',
     'i-meto': 'i-meto',
     gdstudio: 'GD音乐台',
+    audius: 'Audius',
+    itunes: '试听',
     direct: '直链',
 };
 

@@ -16,6 +16,8 @@ test('normalizeTrack: 根据 ids / url 推断平台与默认值', () => {
     assert.equal(normalizeTrack({ title: 'A', ids: { netease: { id: 1 } } }).platform, 'netease');
     assert.equal(normalizeTrack({ title: 'A', ids: { qq: { mid: 'm' } } }).platform, 'qq');
     assert.equal(normalizeTrack({ title: 'A', ids: { bilibili: { bvid: 'BV1' } } }).platform, 'bilibili');
+    assert.equal(normalizeTrack({ title: 'A', ids: { audius: { id: 'x' } } }).platform, 'audius');
+    assert.equal(normalizeTrack({ title: 'A', ids: { itunes: { id: '1' } } }).platform, 'itunes');
     assert.equal(normalizeTrack({ title: 'A', url: 'https://x/a.mp3' }).platform, 'direct');
     assert.equal(normalizeTrack({ title: 'A' }).platform, 'manual');
 
