@@ -3,9 +3,9 @@
  * 每次 render() 整体重画（设置项不多，省得做双向绑定），事件用 data-act / data-set 委托。
  */
 
-import { DISPLAY_NAME, VERSION, SOURCE_INFO } from '../constants.js';
+import { DISPLAY_NAME, VERSION, SOURCE_INFO, sourceLabel } from '../constants.js';
 import { icon } from './icons.js';
-import { escapeHtml, downloadText } from '../util.js';
+import { escapeHtml, downloadText, copyText, fmtBitrate } from '../util.js';
 import { scanSongTags } from '../chat.js';
 
 const SAMPLE_TAG = '那么我为你唱一首吧。[点一首歌: 晴天 - 周杰伦] 希望你喜欢。';
@@ -38,6 +38,9 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
     /** @type {Awaited<ReturnType<engine.status>>|null} */
     let status = null;
     let statusLoading = false;
+    /** @type {object|null} */
+    let diag = null;
+    let diagLoading = false;
 
     async function refreshStatus() {
         if (statusLoading) return;
@@ -160,6 +163,8 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
 
     function sectionLyrics() {
         const off = Number(st.lyric.offset) || 0;
+        const size = Math.max(12, Math.min(20, Math.round(Number(st.lyric.fontSize) || 14)));
+        const gap = Math.max(1, Math.min(2, Number(st.lyric.lineGap) || 1.3));
         return `
             <div class="mp1987-set-card">
                 <div class="mp1987-set-title">歌词</div>
@@ -167,8 +172,49 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
                     <span class="mp1987-set-label">全局偏移（秒）</span>
                     <input type="number" class="text_pole" id="mp1987-lyric-offset" min="-10" max="10" step="0.5" value="${off}" style="width:90px">
                 </div>
-                <div class="mp1987-set-help">歌词比声音出得早，就调大（+）；比声音晚，就调小（−）。也可以在歌词面板的工具栏里按 − / + 快速微调，点中间的数字归零。</div>
+                <div class="mp1987-set-row between">
+                    <span class="mp1987-set-label">字号</span>
+                    <input type="range" class="mp1987-set-range" id="mp1987-lyric-size" min="12" max="20" step="1" value="${size}">
+                    <span class="mp1987-set-value" id="mp1987-lyric-size-val">${size}px</span>
+                </div>
+                <div class="mp1987-set-row between">
+                    <span class="mp1987-set-label">行距</span>
+                    <input type="range" class="mp1987-set-range" id="mp1987-lyric-gap" min="1" max="2" step="0.1" value="${gap}">
+                    <span class="mp1987-set-value" id="mp1987-lyric-gap-val">${gap.toFixed(1)}</span>
+                </div>
+                <div class="mp1987-set-help">歌词比声音出得早，就调大（+）；比声音晚，就调小（−）。也可以在歌词面板的工具栏里按 − / + 快速微调，点中间的数字归零。字号和行距对面板和悬浮歌词同时生效。</div>
             </div>`;
+    }
+
+    function sectionDiagnostics() {
+        const track = store.get(st.currentId) || store.all[0] || null;
+        const card = (inner) => `
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">音源诊断 <span class="mp1987-set-sub">排查「这首歌为什么放不出来」</span></div>
+                <div class="mp1987-set-help">对当前歌曲做一次「不读缓存、深度解析」，把每个音源实际返回的结果列出来。诊断会重新访问网络，可能花几秒。</div>
+                <div class="mp1987-set-row between">
+                    <span class="mp1987-set-label">诊断对象：${track ? `${escapeHtml(track.title)}${track.artist ? ` - ${escapeHtml(track.artist)}` : ''}` : '（列表里还没有歌）'}</span>
+                    ${btn('diag-run', diagLoading ? '诊断中…' : '开始诊断', track && !diagLoading ? '' : 'disabled')}
+                    ${diag ? btn('diag-copy', '复制结果') : ''}
+                </div>
+                ${inner}
+            </div>`;
+        if (diagLoading) return card('<div class="mp1987-diag"><div class="mp1987-diag-row">正在逐个音源解析…</div></div>');
+        if (!diag) return card('');
+        const notes = Array.isArray(diag.notes) ? diag.notes : [];
+        const streams = Array.isArray(diag.streams) ? diag.streams : [];
+        const mode = diag.mode === 'plugin' ? '服务端插件' : '浏览器直连';
+        const head = `<div class="mp1987-diag-row">模式：${mode} · 用时 ${Number(diag.elapsedMs) || 0} ms · ${diag.ok ? `找到 ${streams.length} 个地址` : '没找到可播地址'}${diag.trialOnly ? '（只有试听）' : ''}</div>`;
+        const noteRows = notes.length ? notes.map((n) => `<div class="mp1987-diag-row mp1987-diag-note">· ${escapeHtml(n)}</div>`).join('') : '';
+        const streamRows = streams.length
+            ? streams
+                  .map((s) => {
+                      const meta = [s.trial ? '试听片段' : s.verified ? '已验证能播' : '未验证', fmtBitrate(s.bitrate) ? `${fmtBitrate(s.bitrate)}k` : '', s.directOk === false ? '需中转' : ''].filter(Boolean).join(' · ');
+                      return `<div class="mp1987-diag-stream"><span class="mp1987-diag-name">${escapeHtml(sourceLabel(s))}</span><span class="mp1987-diag-meta">${escapeHtml(meta)}</span></div>`;
+                  })
+                  .join('')
+            : `<div class="mp1987-diag-row mp1987-diag-note">${diag.ok ? '' : '所有音源都没有返回可播地址。'}</div>`;
+        return card(`<div class="mp1987-diag">${head}${noteRows}${streamRows}</div>`);
     }
 
     function sectionChat() {
@@ -230,7 +276,7 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
     }
 
     function render() {
-        body.innerHTML = [sectionStatus(), sectionSources(), sectionPlayback(), sectionLyrics(), sectionChat(), sectionBindings(), sectionData()].join('');
+        body.innerHTML = [sectionStatus(), sectionSources(), sectionDiagnostics(), sectionPlayback(), sectionLyrics(), sectionChat(), sectionBindings(), sectionData()].join('');
     }
 
     // -------------------------------------------------------------------------
@@ -276,6 +322,18 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
             const v = Number(e.target.value);
             st.lyric.offset = Number.isFinite(v) ? Math.max(-10, Math.min(10, Math.round(v * 10) / 10)) : 0;
             settings.save();
+        } else if (e.target.id === 'mp1987-lyric-size') {
+            st.lyric.fontSize = Math.max(12, Math.min(20, Math.round(Number(e.target.value) || 14)));
+            const val = body.querySelector('#mp1987-lyric-size-val');
+            if (val) val.textContent = `${st.lyric.fontSize}px`;
+            settings.save();
+            actions.onLyricStyle?.();
+        } else if (e.target.id === 'mp1987-lyric-gap') {
+            st.lyric.lineGap = Math.max(1, Math.min(2, Math.round((Number(e.target.value) || 1.3) * 10) / 10));
+            const val = body.querySelector('#mp1987-lyric-gap-val');
+            if (val) val.textContent = st.lyric.lineGap.toFixed(1);
+            settings.save();
+            actions.onLyricStyle?.();
         }
     });
 
@@ -330,6 +388,24 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
             case 'clear-cache': {
                 const r = await engine.clearCaches();
                 actions.toast?.(r?.ok ? '解析缓存已清空' : r?.message || '清空失败', r?.ok ? 'success' : 'error');
+                break;
+            }
+            case 'diag-run': {
+                const track = store.get(st.currentId) || store.all[0];
+                if (!track || diagLoading) return;
+                diagLoading = true;
+                diag = null;
+                render();
+                const r = await engine.resolve(track, { noCache: true, deep: true });
+                diag = { ...r, track: { title: track.title, artist: track.artist } };
+                diagLoading = false;
+                render();
+                break;
+            }
+            case 'diag-copy': {
+                if (!diag) return;
+                const ok = await copyText(JSON.stringify(diag, null, 2));
+                actions.toast?.(ok ? '诊断结果已复制到剪贴板' : '复制失败', ok ? 'success' : 'error');
                 break;
             }
             case 'toggle-player':

@@ -44,6 +44,7 @@ export function createEngine(host, settings) {
         try {
             return await fn(...args);
         } catch (err) {
+            if (err?.name === 'AbortError' || err?.code === 'ABORT_ERR') return { ok: false, aborted: true, code: 'ABORTED', message: '已取消' };
             if (err?.code === 'NO_PLUGIN') bridge.invalidate();
             console.warn('[1987music]', err);
             return { ok: false, message: err?.message || '出错了', code: err?.code || '' };
@@ -95,12 +96,12 @@ export function createEngine(host, settings) {
         }),
 
         /** 解析分享链接 -> 歌单 / 专辑 / 单曲。 */
-        importLink: guard(async (url) => {
+        importLink: guard(async (url, opts = {}) => {
             let input = String(url ?? '').trim();
             if (!input) return { ok: false, message: '链接是空的' };
             // 从微信 / QQ 里复制出来的链接常常不带 http(s)://，补上
             if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(input) && /^[\w.-]+\.[a-z]{2,}(?:[/?#]|$)/i.test(input)) input = `https://${input}`;
-            return (await usePlugin()) ? bridge.importLink(input) : direct.importLink(input);
+            return (await usePlugin()) ? bridge.importLink(input, opts) : direct.importLink(input, opts);
         }),
 
         /** 跨平台搜索。 */
@@ -109,16 +110,16 @@ export function createEngine(host, settings) {
             if (!kw) return { ok: false, message: '关键词是空的' };
             const o = { limit: Math.min(Math.max(Number(opts.limit) || 10, 1), 30), reference: opts.reference ? payload(opts.reference) : null };
             if (await usePlugin()) {
-                const r = await bridge.search(kw, { ...o, sources: activeSources() });
+                const r = await bridge.search(kw, { ...o, sources: activeSources(), signal: opts.signal });
                 return { ...r, mode: 'plugin' };
             }
-            return { ...(await direct.searchAll(kw, o)), mode: 'direct' };
+            return { ...(await direct.searchAll(kw, { ...o, signal: opts.signal })), mode: 'direct' };
         }),
 
         /** 多源换源，拿到实测能播的地址列表。 */
         resolve: guard(async (track, opts = {}) => {
             if (!track?.title && !track?.url) return { ok: false, message: '这首歌没有歌名', streams: [] };
-            const o = { deep: opts.deep !== false, noCache: opts.noCache === true };
+            const o = { deep: opts.deep !== false, noCache: opts.noCache === true, signal: opts.signal };
             if (await usePlugin()) {
                 const r = await bridge.resolve(payload(track), { ...o, sources: activeSources() });
                 return { ...r, mode: 'plugin' };
@@ -127,16 +128,17 @@ export function createEngine(host, settings) {
         }),
 
         /** 只搜索不取流（换源面板用）。 */
-        matches: guard(async (track) => {
+        matches: guard(async (track, opts = {}) => {
             if (!track?.title) return { ok: false, message: '这首歌没有歌名', matches: {}, order: [] };
-            const r = (await usePlugin()) ? await bridge.matches(payload(track), { sources: activeSources() }) : await direct.listMatches(payload(track));
+            const o = { sources: activeSources(), signal: opts.signal };
+            const r = (await usePlugin()) ? await bridge.matches(payload(track), o) : await direct.listMatches(payload(track), o);
             return { ...r, matches: r.matches || {}, order: r.order || Object.keys(r.matches || {}), mode: bridge.available ? 'plugin' : 'direct' };
         }),
 
         /** 歌词（含翻译）。没找到返回 null。 */
-        async lyric(track) {
+        async lyric(track, opts = {}) {
             if (!track?.title) return null;
-            const r = await guard(async () => ((await usePlugin()) ? bridge.lyric(payload(track)) : direct.lyric(payload(track))))();
+            const r = await guard(async () => ((await usePlugin()) ? bridge.lyric(payload(track), opts) : direct.lyric(payload(track), opts)))();
             return r?.lrc ? { lrc: r.lrc, tlyric: r.tlyric || '', source: r.source || '' } : null;
         },
     };

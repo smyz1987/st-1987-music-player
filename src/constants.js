@@ -2,7 +2,7 @@
  * 1987音乐播放器 —— 常量。
  */
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 export const DISPLAY_NAME = '1987音乐播放器';
 
 /** 酒馆 extension_settings 里存放本扩展数据的键名。 */

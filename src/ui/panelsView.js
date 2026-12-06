@@ -5,7 +5,7 @@
 
 import { platformName, sourceLabel, viaName } from '../constants.js';
 import { icon } from './icons.js';
-import { escapeHtml, fmtTime, fmtBitrate, looksLikeLink, extractLinks, showMenu, isTouch, downloadText } from '../util.js';
+import { escapeHtml, fmtTime, fmtBitrate, looksLikeLink, extractLinks, showMenu, isTouch, downloadText, safeInsets } from '../util.js';
 import { parseBulkText } from '../store.js';
 
 const TABS = [
@@ -42,7 +42,21 @@ export function createPanelsView({ view, player, store, settings, engine, action
             <div class="mp1987-mode-hint" id="mp1987-mode-hint" hidden></div>
             <div class="mp1987-list-tools">
                 <input type="text" class="mp1987-filter" id="mp1987-filter" placeholder="在列表里找…">
+                <button type="button" class="mp1987-tool-icon" id="mp1987-pin-filter" title="只看收藏">${icon('pin')}</button>
+                <select class="mp1987-sort-select" id="mp1987-sort" title="排序">
+                    <option value="manual">手动排序</option>
+                    <option value="name">按歌名</option>
+                    <option value="artist">按歌手</option>
+                    <option value="added">最近添加</option>
+                </select>
+                <button type="button" class="mp1987-tool-icon" id="mp1987-batch-toggle" title="批量选择">${icon('check')}</button>
                 <span class="mp1987-count" id="mp1987-count"></span>
+            </div>
+            <div class="mp1987-batch-bar" id="mp1987-batch-bar" hidden>
+                <button type="button" class="mp1987-mini-btn" id="mp1987-batch-all">全选</button>
+                <span class="mp1987-count" id="mp1987-batch-count"></span>
+                <button type="button" class="mp1987-mini-btn" id="mp1987-batch-del">删除选中</button>
+                <button type="button" class="mp1987-mini-btn" id="mp1987-batch-cancel">取消</button>
             </div>
             <div class="mp1987-playlist-list" id="mp1987-playlist-list"></div>
         </div>
@@ -51,6 +65,7 @@ export function createPanelsView({ view, player, store, settings, engine, action
                 <input type="text" class="mp1987-search-input" id="mp1987-search-input" placeholder="搜歌名 / 歌手" autocomplete="off">
                 <button type="button" class="mp1987-add-btn" id="mp1987-search-btn" title="搜索">${icon('search')}</button>
             </div>
+            <div class="mp1987-search-history" id="mp1987-search-history" hidden></div>
             <div class="mp1987-search-chips" id="mp1987-search-chips"></div>
             <div class="mp1987-playlist-list mp1987-search-list" id="mp1987-search-list"></div>
         </div>
@@ -86,9 +101,22 @@ export function createPanelsView({ view, player, store, settings, engine, action
     const modeHint = $('mp1987-mode-hint');
     const recentList = $('mp1987-recent-list');
     const recentCount = $('mp1987-recent-count');
+    const pinFilter = $('mp1987-pin-filter');
+    const sortSelect = $('mp1987-sort');
+    const batchToggle = $('mp1987-batch-toggle');
+    const batchBar = $('mp1987-batch-bar');
+    const batchCount = $('mp1987-batch-count');
+    const searchHistory = $('mp1987-search-history');
 
     let tab = 'list';
     let filterText = '';
+    let pinnedOnly = false;
+    let sortMode = 'manual';
+    let batchMode = false;
+    /** @type {Set<string>} */
+    const selected = new Set();
+    let searchCtrl = null;
+    let swapCtrl = null;
     let searchToken = 0;
     /** @type {{keyword:string, groups:object, order:string[], mode:string}|null} */
     let searchResult = null;
@@ -108,7 +136,8 @@ export function createPanelsView({ view, player, store, settings, engine, action
     function layout() {
         const up = view.updatePanelsDirection(MAX_PANEL_H + (st.lyric.enabled ? 150 : 0));
         const rect = view.root.getBoundingClientRect();
-        const free = up ? rect.top - 8 : window.innerHeight - rect.bottom - 8;
+        const safe = safeInsets();
+        const free = up ? rect.top - 8 - safe.top : window.innerHeight - rect.bottom - 8 - safe.bottom;
         const lyricsH = st.lyric.enabled ? 160 : 0;
         panel.style.maxHeight = `${Math.round(Math.min(MAX_PANEL_H, Math.max(170, free - lyricsH)))}px`;
     }
@@ -120,7 +149,10 @@ export function createPanelsView({ view, player, store, settings, engine, action
         if (tab === 'list') renderList();
         if (tab === 'recent') renderRecent();
         if (tab === 'swap') renderSwap();
-        if (tab === 'search') setTimeout(() => searchInput.focus(), 50);
+        if (tab === 'search') {
+            setTimeout(() => searchInput.focus(), 50);
+            renderSearchHistory();
+        }
     }
 
     function open(name = 'list', opts = {}) {
@@ -170,27 +202,60 @@ export function createPanelsView({ view, player, store, settings, engine, action
 
     const statusDot = (t) => (t.status ? `<span class="mp1987-dot ${t.status}" title="${t.status === 'ok' ? '上次能播' : t.status === 'trial' ? '上次只有试听版' : '上次没找到音源'}${t.via ? `（${escapeHtml(t.via.split('/').map(viaName).join(' / '))}）` : ''}"></span>` : '<span class="mp1987-dot"></span>');
 
+    /** 当前筛选 / 排序后的列表（只影响显示，不改动歌单本身）。 */
+    function visibleTracks() {
+        const all = store.all;
+        const q = filterText.trim().toLowerCase();
+        let items = pinnedOnly ? all.filter((t) => t.pinned) : all.slice();
+        if (q) items = items.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(q));
+        if (sortMode === 'name') items.sort((a, b) => String(a.title).localeCompare(String(b.title), 'zh-Hans-CN'));
+        else if (sortMode === 'artist') items.sort((a, b) => String(a.artist).localeCompare(String(b.artist), 'zh-Hans-CN'));
+        else if (sortMode === 'added') items.sort((a, b) => (Number(b.addedAt) || 0) - (Number(a.addedAt) || 0));
+        return items;
+    }
+
+    function updateBatchBar() {
+        batchBar.hidden = !batchMode;
+        batchToggle.classList.toggle('active', batchMode);
+        if (!batchMode) return;
+        batchCount.textContent = `已选 ${selected.size} 首`;
+        const ids = visibleTracks().map((t) => t.id);
+        const allOn = ids.length > 0 && ids.every((id) => selected.has(id));
+        $('mp1987-batch-all').textContent = allOn ? '取消全选' : '全选';
+        $('mp1987-batch-del').disabled = selected.size === 0;
+    }
+
     function renderList() {
         const all = store.all;
         const curId = player.track?.id;
-        const q = filterText.trim().toLowerCase();
-        const items = q ? all.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(q)) : all;
+        const items = visibleTracks();
+        const q = filterText.trim();
+        // 排序不是「手动」、或者正在筛选 / 批量选择时，拖动会跟显示顺序打架，先关掉
+        const canDrag = sortMode === 'manual' && !pinnedOnly && !q && !batchMode;
         const top = listEl.scrollTop;
         const html = [];
         for (const t of items) {
+            const on = selected.has(t.id);
             html.push(
-                `<div class="mp1987-playlist-item${t.id === curId ? ' active' : ''}" data-id="${escapeHtml(t.id)}"${!isTouch() ? ' draggable="true"' : ''} title="${escapeHtml(`${t.title} - ${t.artist}`)}">` +
-                    statusDot(t) +
+                `<div class="mp1987-playlist-item${t.id === curId ? ' active' : ''}${batchMode ? ' selecting' : ''}" data-id="${escapeHtml(t.id)}"${canDrag ? ' draggable="true"' : ''} title="${escapeHtml(`${t.title} - ${t.artist}`)}">` +
+                    (batchMode
+                        ? `<span class="mp1987-check${on ? ' on' : ''}">${on ? icon('check') : ''}</span>`
+                        : statusDot(t)) +
                     `<div class="mp1987-playlist-info"><span class="mp1987-pl-title">${escapeHtml(t.title)}</span><span class="mp1987-pl-artist">${escapeHtml(t.artist || '未知歌手')}</span></div>` +
-                    `<button type="button" class="mp1987-playlist-btn mp1987-pl-pin${t.pinned ? ' pinned' : ''}" title="收藏" tabindex="-1">${icon(t.pinned ? 'pinned' : 'pin')}</button>` +
-                    `<button type="button" class="mp1987-playlist-btn mp1987-pl-more" title="更多" tabindex="-1">${icon('more')}</button>` +
-                    `<button type="button" class="mp1987-playlist-btn mp1987-pl-del" title="删除" tabindex="-1">${icon('delete')}</button>` +
+                    (batchMode
+                        ? ''
+                        : `<button type="button" class="mp1987-playlist-btn mp1987-pl-pin${t.pinned ? ' pinned' : ''}" title="收藏" tabindex="-1">${icon(t.pinned ? 'pinned' : 'pin')}</button>` +
+                          `<button type="button" class="mp1987-playlist-btn mp1987-pl-more" title="更多" tabindex="-1">${icon('more')}</button>` +
+                          `<button type="button" class="mp1987-playlist-btn mp1987-pl-del" title="删除" tabindex="-1">${icon('delete')}</button>`) +
                 '</div>',
             );
         }
-        listEl.innerHTML = html.join('') || `<div class="mp1987-empty">${all.length ? '没有匹配的歌曲' : '列表是空的。<br>把分享链接或「歌名+歌手」粘到上面，<br>或者去「搜索」里找。'}</div>`;
-        countEl.textContent = all.length ? (q ? `${items.length} / ${all.length} 首` : `${all.length} 首`) : '';
+        let empty = '列表是空的。<br>把分享链接或「歌名+歌手」粘到上面，<br>或者去「搜索」里找。';
+        if (all.length) empty = pinnedOnly && !q ? '还没有收藏的歌曲。<br>点歌曲右边的图钉就能收藏。' : '没有匹配的歌曲';
+        listEl.innerHTML = html.join('') || `<div class="mp1987-empty">${empty}</div>`;
+        countEl.textContent = all.length ? `${items.length === all.length ? all.length : `${items.length} / ${all.length}`} 首${pinnedOnly ? ' · 收藏' : ''}` : '';
         listEl.scrollTop = top;
+        updateBatchBar();
     }
 
     function scrollToCurrent() {
@@ -277,12 +342,82 @@ export function createPanelsView({ view, player, store, settings, engine, action
         renderList();
     });
 
+    pinFilter.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pinnedOnly = !pinnedOnly;
+        pinFilter.classList.toggle('active', pinnedOnly);
+        if (pinnedOnly) {
+            batchMode = false;
+            selected.clear();
+        }
+        renderList();
+    });
+
+    sortSelect.addEventListener('change', () => {
+        sortMode = sortSelect.value;
+        renderList();
+    });
+
+    batchToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        batchMode = !batchMode;
+        selected.clear();
+        if (batchMode) {
+            pinnedOnly = false;
+            pinFilter.classList.remove('active');
+            sortMode = 'manual';
+            sortSelect.value = 'manual';
+        }
+        renderList();
+    });
+
+    batchBar.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (e.target.closest('#mp1987-batch-cancel')) {
+            batchMode = false;
+            selected.clear();
+            renderList();
+            return;
+        }
+        if (e.target.closest('#mp1987-batch-all')) {
+            const ids = visibleTracks().map((t) => t.id);
+            const allOn = ids.length > 0 && ids.every((id) => selected.has(id));
+            if (allOn) for (const id of ids) selected.delete(id);
+            else for (const id of ids) selected.add(id);
+            renderList();
+            return;
+        }
+        if (e.target.closest('#mp1987-batch-del')) {
+            const ids = [...selected].filter((id) => store.get(id));
+            if (!ids.length) return;
+            const ok = actions.confirmRemove ? await actions.confirmRemove(ids.length) : window.confirm(`从列表里删除选中的 ${ids.length} 首歌？`);
+            if (!ok) return;
+            const curId = player.track?.id;
+            const curIndex = curId ? store.indexOf(curId) : -1;
+            store.remove(ids);
+            if (curId && ids.includes(curId)) {
+                if (store.length) player.play(Math.min(Math.max(curIndex, 0), store.length - 1));
+                else player.stop();
+            }
+            selected.clear();
+            batchMode = false;
+            renderList();
+            actions.toast?.(`已删除 ${ids.length} 首`, 'success');
+        }
+    });
+
     listEl.addEventListener('click', (e) => {
         const item = e.target.closest('.mp1987-playlist-item');
         if (!item) return;
         e.stopPropagation();
         const track = store.get(item.dataset.id);
         if (!track) return;
+        if (batchMode) {
+            if (selected.has(track.id)) selected.delete(track.id);
+            else selected.add(track.id);
+            renderList();
+            return;
+        }
         if (e.target.closest('.mp1987-pl-del')) {
             const index = store.indexOf(track.id);
             store.remove(track.id);
@@ -500,17 +635,60 @@ export function createPanelsView({ view, player, store, settings, engine, action
         keyword = keyword.trim();
         if (!keyword) return;
         const token = ++searchToken;
+        searchCtrl?.abort();
+        searchCtrl = new AbortController();
         searchList.innerHTML = '<div class="mp1987-empty">正在搜索各平台…</div>';
-        const r = await engine.search(keyword, { limit: 10 });
-        if (token !== searchToken) return;
+        searchHistory.hidden = true;
+        const r = await engine.search(keyword, { limit: 10, signal: searchCtrl.signal });
+        if (token !== searchToken || r.aborted) return;
         if (!r.ok) {
             searchList.innerHTML = `<div class="mp1987-empty">${escapeHtml(r.message || '搜索失败')}</div>`;
             return;
         }
         searchResult = r;
+        rememberSearch(keyword);
         renderChips();
         renderSearch();
     }
+
+    /** 记住最近 10 个搜索词（同一个词提到最前）。 */
+    function rememberSearch(keyword) {
+        const kw = String(keyword || '').trim();
+        if (!kw) return;
+        st.searchHistory = [kw, ...(st.searchHistory || []).filter((s) => s !== kw)].slice(0, 10);
+        settings.save();
+    }
+
+    function renderSearchHistory() {
+        const list = st.searchHistory || [];
+        const show = !searchResult && tab === 'search' && list.length > 0;
+        searchHistory.hidden = !show;
+        if (!show) {
+            searchHistory.innerHTML = '';
+            return;
+        }
+        searchHistory.innerHTML =
+            '<span class="mp1987-history-label">最近搜索</span>' +
+            list.map((s, i) => `<button type="button" class="mp1987-chip" data-history="${i}">${escapeHtml(s)}</button>`).join('') +
+            '<button type="button" class="mp1987-mini-btn" id="mp1987-history-clear">清空</button>';
+    }
+
+    searchHistory.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (e.target.closest('#mp1987-history-clear')) {
+            st.searchHistory = [];
+            settings.save();
+            renderSearchHistory();
+            return;
+        }
+        const chip = e.target.closest('[data-history]');
+        if (!chip) return;
+        const kw = st.searchHistory?.[Number(chip.dataset.history)];
+        if (kw) {
+            searchInput.value = kw;
+            runSearch(kw);
+        }
+    });
 
     function renderChips() {
         const order = searchResult?.order || [];
@@ -550,6 +728,7 @@ export function createPanelsView({ view, player, store, settings, engine, action
             }
         }
         searchList.innerHTML = html.join('') || '<div class="mp1987-empty">没搜到。换个关键词试试，或者去「列表」里用「歌名+歌手」添加，播放时会自动匹配。</div>';
+        renderSearchHistory();
     }
 
     const resultKey = (p, c) => `${p}|${c.via || ''}|${c.ids?.kugou?.hash || c.ids?.netease?.id || c.ids?.mid || c.ids?.qq?.mid || c.ids?.bvid || c.ids?.rid || c.ids?.id || ''}|${c.title}`;
@@ -596,10 +775,12 @@ export function createPanelsView({ view, player, store, settings, engine, action
         const track = swapData?.track;
         if (!track || (swapLoading && !force)) return;
         const token = ++swapToken;
+        swapCtrl?.abort();
+        swapCtrl = new AbortController();
         swapLoading = true;
         renderSwap();
-        const r = await engine.matches(track);
-        if (token !== swapToken || swapData?.track?.id !== track.id) return;
+        const r = await engine.matches(track, { signal: swapCtrl.signal });
+        if (token !== swapToken || swapData?.track?.id !== track.id || r.aborted) return;
         swapLoading = false;
         swapData = { track, keyword: r.keyword || '', matches: r.matches || {}, order: r.order || [], error: r.ok ? '' : r.message, searched: true };
         renderSwap();
@@ -771,6 +952,8 @@ export function createPanelsView({ view, player, store, settings, engine, action
             renderList();
         },
         destroy() {
+            searchCtrl?.abort();
+            swapCtrl?.abort();
             window.removeEventListener('resize', onResize);
             window.visualViewport?.removeEventListener('resize', onResize);
             panel.remove();

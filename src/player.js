@@ -33,10 +33,69 @@ export function createPlayer({ engine, settings, store }) {
         loading: false,
         message: '',
         trialOnly: false,
+        artwork: '',
+        fadedTrack: '',
     };
+
+    /** 当前解析请求的取消句柄：换歌 / 停止 / 销毁时把上一个请求中止掉。 */
+    let resolveCtrl = null;
+    let fadeTimer = null;
 
     const pb = () => settings.state.playback;
     const emitState = () => bus.emit('state', snapshot());
+
+    /** 设置里的目标音量（静音就是 0）。 */
+    const targetVolume = () => {
+        const { volume, muted } = settings.state;
+        return muted ? 0 : clamp(Number(volume) || 0, 0, 1);
+    };
+
+    function cancelFade() {
+        if (fadeTimer) {
+            clearInterval(fadeTimer);
+            fadeTimer = null;
+        }
+    }
+
+    /** 换歌时轻轻淡入，避免一上来就轰的一声。 */
+    function fadeIn(ms = 600) {
+        const target = targetVolume();
+        if (target <= 0 || audio.muted) return;
+        cancelFade();
+        audio.volume = 0;
+        const started = Date.now();
+        fadeTimer = setInterval(() => {
+            const k = Math.min(1, (Date.now() - started) / ms);
+            audio.volume = target * k;
+            if (k >= 1) {
+                cancelFade();
+                audio.volume = target;
+            }
+        }, 40);
+    }
+
+    /** 睡眠定时用：在 ms 内把音量降到 0，然后暂停，并把音量恢复成设置值。 */
+    function fadeOutAndPause(ms = 5000) {
+        if (S.status === 'idle' || !audio.getAttribute('src')) {
+            audio.pause();
+            return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+            cancelFade();
+            const from = audio.volume;
+            const started = Date.now();
+            fadeTimer = setInterval(() => {
+                const k = Math.min(1, (Date.now() - started) / Math.max(200, ms));
+                audio.volume = from * (1 - k);
+                if (k >= 1) {
+                    cancelFade();
+                    audio.pause();
+                    audio.volume = targetVolume();
+                    resolve();
+                }
+            }, 40);
+        });
+    }
 
     function snapshot() {
         return {
@@ -147,6 +206,11 @@ export function createPlayer({ engine, settings, store }) {
                 updateMediaSession(S.track, s);
                 setMediaState(S.status);
                 emitState();
+                // 每首歌第一次出声时淡入（中途换地址 / 断线重连不重复淡入）
+                if (S.status === 'playing' && S.track?.id !== S.fadedTrack) {
+                    S.fadedTrack = S.track?.id || '';
+                    fadeIn();
+                }
                 return true;
             }
             if (outcome === 'blocked') {
@@ -193,7 +257,7 @@ export function createPlayer({ engine, settings, store }) {
         if (!S.retried && token === S.token) {
             S.retried = true;
             emitState();
-            const r = await engine.resolve(S.track, { noCache: true, deep: true });
+            const r = await engine.resolve(S.track, { noCache: true, deep: true, signal: resolveCtrl?.signal });
             if (token !== S.token) return false;
             const streams = prepareStreams(r.streams);
             if (r.ok && streams.length) {
@@ -214,6 +278,11 @@ export function createPlayer({ engine, settings, store }) {
         const index = typeof target === 'string' ? store.indexOf(target) : Number(target);
         const track = store.all[index];
         if (!track) return false;
+        // 换歌：先中止上一次还在跑的解析，再把音量恢复成设置值
+        resolveCtrl?.abort();
+        resolveCtrl = new AbortController();
+        cancelFade();
+        applyVolume();
         const token = ++S.token;
         S.track = track;
         S.streams = [];
@@ -223,6 +292,7 @@ export function createPlayer({ engine, settings, store }) {
         S.retried = false;
         S.message = '';
         S.trialOnly = false;
+        S.fadedTrack = '';
         S.status = 'loading';
         audio.pause();
         settings.state.currentId = track.id;
@@ -230,7 +300,7 @@ export function createPlayer({ engine, settings, store }) {
         bus.emit('track', track);
         emitState();
 
-        const r = await engine.resolve(track, { noCache: force });
+        const r = await engine.resolve(track, { noCache: force, signal: resolveCtrl.signal });
         if (token !== S.token) return false;
         if (!r.ok) return giveUp(track, r.message || '没有找到能播的音源', Boolean(r.trialOnly));
 
@@ -244,15 +314,20 @@ export function createPlayer({ engine, settings, store }) {
     }
 
     function stop() {
+        resolveCtrl?.abort();
+        resolveCtrl = null;
+        cancelFade();
         S.token++;
         S.status = 'idle';
         S.track = null;
         S.streams = [];
         S.streamIndex = -1;
         S.message = '';
+        S.fadedTrack = '';
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
+        applyVolume();
         if ('mediaSession' in navigator) {
             try {
                 navigator.mediaSession.setPositionState();
@@ -334,6 +409,7 @@ export function createPlayer({ engine, settings, store }) {
     }
 
     function applyVolume() {
+        cancelFade();
         const { volume, muted } = settings.state;
         audio.volume = muted ? 0 : clamp(Number(volume) || 0, 0, 1);
         audio.muted = Boolean(muted);
@@ -448,15 +524,23 @@ export function createPlayer({ engine, settings, store }) {
         if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
         try {
             const title = track?.title || '1987音乐播放器';
+            const cover = S.artwork || track?.cover || '';
+            const coverType = /^data:([^;,]+)/i.exec(cover)?.[1] || 'image/jpeg';
             navigator.mediaSession.metadata = new MediaMetadata({
                 title: stream?.trial ? `${title}（试听版）` : title,
                 artist: track?.artist || '',
                 album: track?.album || '',
-                artwork: track?.cover ? [{ src: track.cover, sizes: '512x512', type: 'image/jpeg' }] : [],
+                artwork: cover ? [{ src: cover, sizes: '512x512', type: coverType }] : [],
             });
         } catch (err) {
             console.warn('[1987music] MediaSession 设置失败', err);
         }
+    }
+
+    /** 自定义封面变化时同步到系统媒体控制（锁屏 / 耳机弹窗）。 */
+    function setArtwork(url) {
+        S.artwork = String(url || '');
+        if (S.track) updateMediaSession(S.track, S.streams[S.streamIndex]);
     }
 
     if ('mediaSession' in navigator) {
@@ -535,6 +619,8 @@ export function createPlayer({ engine, settings, store }) {
         seek,
         switchStream,
         applyVolume,
+        setArtwork,
+        fadeOutAndPause,
         destroy,
     };
 }

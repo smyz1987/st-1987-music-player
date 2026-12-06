@@ -8,7 +8,7 @@
 
 import { THEMES, MODES, MODE_NAMES } from '../constants.js';
 import { icon } from './icons.js';
-import { fmtTime, fmtBitrate, clamp, debounce, showMenu, isTouch } from '../util.js';
+import { fmtTime, fmtBitrate, clamp, debounce, showMenu, isTouch, safeInsets } from '../util.js';
 
 const W_EXPANDED = 340;
 const W_COLLAPSED = 60;
@@ -157,8 +157,9 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
     }
 
     function setPos(x, y, side, { save = true } = {}) {
-        x = clamp(x, 0, Math.max(0, vw() - W_COLLAPSED));
-        y = clamp(y, 0, Math.max(0, vh() - W_COLLAPSED));
+        const safe = safeInsets();
+        x = clamp(x, safe.left, Math.max(safe.left, vw() - safe.right - W_COLLAPSED));
+        y = clamp(y, safe.top, Math.max(safe.top, vh() - safe.bottom - W_COLLAPSED));
         st.pos = { x: Math.round(x), y: Math.round(y), side };
         renderPos();
         if (save) savePos();

@@ -5,7 +5,7 @@
 
 import { LYRIC_POSITIONS } from '../constants.js';
 import { icon } from './icons.js';
-import { escapeHtml, splitLyricChars, clamp } from '../util.js';
+import { escapeHtml, splitLyricChars, clamp, safeInsets } from '../util.js';
 
 const LOVE_RE = /(爱情|愛情|love|爱|愛|사랑)/gi;
 const LOVE_WORDS = ['love', 'Love', 'LOVE', '사랑', '爱情', '愛情'];
@@ -100,7 +100,13 @@ export function createLyricsView({ view, player, lyrics, settings }) {
     function fit() {
         const want = st.lyric.position;
         const r = view.el.coverWrapper.getBoundingClientRect();
-        const room = { right: window.innerWidth - r.right, left: r.left, top: r.top, bottom: window.innerHeight - r.bottom };
+        const safe = safeInsets();
+        const room = {
+            right: window.innerWidth - r.right - safe.right,
+            left: r.left - safe.left,
+            top: r.top - safe.top,
+            bottom: window.innerHeight - r.bottom - safe.bottom,
+        };
         const ok = (p) => (p === 'left' || p === 'right' ? room[p] >= 250 : room[p] >= 80);
         let pos = want;
         if (!ok(pos)) {
@@ -116,12 +122,22 @@ export function createLyricsView({ view, player, lyrics, settings }) {
 
     function renderConfig() {
         const cfg = st.lyric;
+        applyStyle();
         float.className = `mp1987-floating-lyrics pos-${fitted || cfg.position} theme-${cfg.theme}`;
         btnPos.innerHTML = icon(`pos_${cfg.position}`);
         btnTheme.innerHTML = icon(`theme_${cfg.theme}`);
         btnTrans.classList.toggle('active', Boolean(cfg.showTranslation));
         btnTrans.title = cfg.showTranslation ? '翻译：开（点击关闭）' : '翻译：关（点击打开）';
         renderOffset();
+    }
+
+    /** 字号 / 行距：写成 CSS 变量，面板和悬浮歌词共用。 */
+    function applyStyle() {
+        const size = clamp(Number(st.lyric.fontSize) || 14, 12, 20);
+        const gap = clamp(Number(st.lyric.lineGap) || 1.3, 1, 2);
+        view.root.style.setProperty('--mp1987-lrc-size', `${Math.round(size)}px`);
+        view.root.style.setProperty('--mp1987-lrc-panel-size', `${Math.max(12, Math.round(size * 0.93))}px`);
+        view.root.style.setProperty('--mp1987-lrc-gap', String(Math.round(gap * 10) / 10));
     }
 
     btnPos.addEventListener('click', () => {
@@ -345,6 +361,7 @@ export function createLyricsView({ view, player, lyrics, settings }) {
         panel,
         float,
         fit,
+        applyStyle,
         setEnabled,
         toggle: () => setEnabled(!st.lyric.enabled),
         render: renderPanel,

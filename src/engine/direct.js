@@ -58,9 +58,15 @@ export function createDirect(settings) {
     /** @type {Map<string, {url:string, lrc:string}>>} 搜索结果自带的取流 / 歌词地址（i-meto 这类要带签名，只在当次会话有效） */
     const linkCache = new Map();
     const gdStamps = [];
+    /** 临时拉黑的音源：id -> 恢复时间。连续失败 / 超时的接口先跳过 5 分钟，免得每次搜索都卡一遍。 */
+    const health = new Map();
+    const BAD_TTL = 5 * 60 * 1000;
 
     const sources = () => [...PUBLIC_DEFAULTS, ...(settings.state.customSources || []).map(validSource).filter(Boolean)];
     const enabled = (id) => (settings.state.sources || []).includes(id);
+    const isAbort = (e) => e?.name === 'AbortError' || e?.code === 'ABORT_ERR';
+    const healthy = (src) => (health.get(src.id) || 0) <= Date.now();
+    const markBad = (src) => health.set(src.id, Date.now() + BAD_TTL);
 
     function gdQuotaLeft() {
         const now = Date.now();
@@ -68,7 +74,7 @@ export function createDirect(settings) {
         return Math.max(0, GD_CAPACITY - gdStamps.length);
     }
 
-    async function gd(params) {
+    async function gd(params, signal) {
         const left = gdQuotaLeft();
         if (left <= 0) {
             const err = new Error('GD音乐台接口达到频率限制（5 分钟 50 次），请稍后再试');
@@ -76,7 +82,7 @@ export function createDirect(settings) {
             throw err;
         }
         gdStamps.push(Date.now());
-        const r = await fetchWithTimeout(`${GD_BASE}?${new URLSearchParams(params)}`, { cache: 'no-store' }, 15000);
+        const r = await fetchWithTimeout(`${GD_BASE}?${new URLSearchParams(params)}`, { cache: 'no-store', signal }, 15000);
         if (!r.ok) {
             const err = new Error(`GD音乐台返回 HTTP ${r.status}`);
             err.code = r.status === 503 ? 'RATE_LIMITED' : 'UPSTREAM';
@@ -89,8 +95,8 @@ export function createDirect(settings) {
     // 公共音源
     // -------------------------------------------------------------------------
 
-    async function fetchList(src, params) {
-        const r = await fetchWithTimeout(build(src, params), { cache: 'no-store' }, 12000);
+    async function fetchList(src, params, signal) {
+        const r = await fetchWithTimeout(build(src, params), { cache: 'no-store', signal }, 12000);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         let data = await r.json();
         if (!Array.isArray(data)) data = data?.data || data?.playlist || [];
@@ -117,14 +123,16 @@ export function createDirect(settings) {
         return cand;
     }
 
-    async function publicSearch(keyword, limit) {
+    async function publicSearch(keyword, limit, signal) {
         for (const src of sources()) {
-            if (!src.search) continue;
+            if (!src.search || !healthy(src)) continue;
             try {
-                const list = await fetchList(src, { server: 'netease', type: 'search', id: keyword });
+                const list = await fetchList(src, { server: 'netease', type: 'search', id: keyword }, signal);
                 const out = list.slice(0, limit).map((it) => candOf(src, it, 'netease')).filter((c) => c.title);
                 if (out.length) return out;
-            } catch {
+            } catch (err) {
+                if (isAbort(err)) throw err;
+                markBad(src);
                 /* 换下一家 */
             }
         }
@@ -135,7 +143,7 @@ export function createDirect(settings) {
      * 取流：接口地址本身会 302 到 CDN，<audio> 可以直接播，所以「地址」就是接口地址。
      * 再用 Range 请求实测一下是不是音频、有没有被换成试听片段。
      */
-    async function publicStream(src, cand, expectedDuration = 0) {
+    async function publicStream(src, cand, expectedDuration = 0, signal) {
         const link = linkCache.get(cacheKey(cand))?.url || '';
         if (src.id === 'i-meto' && !link) return null; // 这家必须带它自己签的签名
         const id = cand?.ids?.id;
@@ -155,7 +163,7 @@ export function createDirect(settings) {
             directOk: true,
         };
         try {
-            const r = await fetchWithTimeout(endpoint, { headers: { Range: 'bytes=0-1' }, cache: 'no-store' }, 15000);
+            const r = await fetchWithTimeout(endpoint, { headers: { Range: 'bytes=0-1' }, cache: 'no-store', signal }, 15000);
             const type = r.headers.get('content-type') || '';
             const range = r.headers.get('content-range') || '';
             try {
@@ -174,21 +182,25 @@ export function createDirect(settings) {
                 return stream;
             }
             return null;
-        } catch {
+        } catch (err) {
+            if (isAbort(err)) throw err;
             // 跨域 / 网络问题测不了，但 <audio> 不受跨域限制，先当「没验证过」留着
             return stream;
         }
     }
 
-    async function publicLyric(cand) {
+    async function publicLyric(cand, signal) {
         for (const src of sources()) {
+            if (!healthy(src)) continue;
             try {
                 const link = linkCache.get(cacheKey({ ...cand, via: src.id }))?.lrc;
                 if (src.id === 'i-meto' && !link) continue;
-                const r = await fetchWithTimeout(link || build(src, { server: 'netease', type: 'lrc', id: cand?.ids?.id }), { cache: 'no-store' }, 10000);
+                const r = await fetchWithTimeout(link || build(src, { server: 'netease', type: 'lrc', id: cand?.ids?.id }), { cache: 'no-store', signal }, 10000);
                 const text = await r.text();
                 if (r.ok && /\[\d{1,3}:\d{1,2}/.test(text)) return { lrc: text, tlyric: '', source: src.id };
-            } catch {
+            } catch (err) {
+                if (isAbort(err)) throw err;
+                markBad(src);
                 /* 换下一家 */
             }
         }
@@ -199,11 +211,11 @@ export function createDirect(settings) {
     // iTunes 试听（最后兜底，只有 30 秒）
     // -------------------------------------------------------------------------
 
-    async function itunesSearch(keyword, limit) {
+    async function itunesSearch(keyword, limit, signal) {
         const jobs = ITUNES_COUNTRIES.map(async (country) => {
             try {
                 const url = `https://itunes.apple.com/search?term=${encodeURIComponent(keyword)}&media=music&entity=song&limit=${Math.min(limit, 10)}&country=${country}`;
-                const r = await fetchWithTimeout(url, { cache: 'no-store' }, 10000);
+                const r = await fetchWithTimeout(url, { cache: 'no-store', signal }, 10000);
                 if (!r.ok) return [];
                 const data = await r.json();
                 return Array.isArray(data?.results) ? data.results : [];
@@ -252,14 +264,14 @@ export function createDirect(settings) {
         ids: { id: String(it.id || ''), lyricId: String(it.lyric_id || it.id || '') },
     });
 
-    async function gdSearch(keyword, source, limit) {
-        const data = await gd({ types: 'search', source, name: keyword, count: limit, pages: 1 });
+    async function gdSearch(keyword, source, limit, signal) {
+        const data = await gd({ types: 'search', source, name: keyword, count: limit, pages: 1 }, signal);
         return Array.isArray(data) ? data.map((it) => gdCand(it, source)).filter((c) => c.title && c.ids.id) : [];
     }
 
-    async function gdStream(cand) {
+    async function gdStream(cand, signal) {
         const source = cand?.source === 'joox' ? 'joox' : 'netease';
-        const data = await gd({ types: 'url', source, id: cand?.ids?.id, br: 320 });
+        const data = await gd({ types: 'url', source, id: cand?.ids?.id, br: 320 }, signal);
         if (!data?.url) return null;
         return { source, via: 'gdstudio', url: data.url, backups: [], bitrate: Number(data.br) || 0, size: Number(data.size) || 0, duration: 0, trial: false, verified: false, total: 0, directOk: true };
     }
@@ -272,14 +284,15 @@ export function createDirect(settings) {
     const searchKeyword = (track) => `${splitBrackets(track?.title || '').core || track?.title || ''} ${track?.artist || ''}`.trim();
 
     /** 可换的候选（换源面板 / 搜索添加共用）。 */
-    async function searchAll(keyword, { limit = 10, reference = null } = {}) {
+    async function searchAll(keyword, { limit = 10, reference = null, signal } = {}) {
         const groups = {};
         const order = [];
-        let netease = await publicSearch(keyword, limit);
+        let netease = await publicSearch(keyword, limit, signal);
         if (!netease.length && enabled('gdstudio')) {
             try {
-                netease = await gdSearch(keyword, 'netease', limit);
-            } catch {
+                netease = await gdSearch(keyword, 'netease', limit, signal);
+            } catch (err) {
+                if (isAbort(err)) throw err;
                 /* ignore */
             }
         }
@@ -289,35 +302,39 @@ export function createDirect(settings) {
         }
         if (enabled('gdstudio') && gdQuotaLeft() > 4) {
             try {
-                const joox = await gdSearch(keyword, 'joox', limit);
+                const joox = await gdSearch(keyword, 'joox', limit, signal);
                 if (joox.length) {
                     groups.joox = joox.map((c) => brief(c, reference ? pickBest(reference, [c], { min: 0 }).bestScore : 0));
                     order.push('joox');
                 }
-            } catch {
+            } catch (err) {
+                if (isAbort(err)) throw err;
                 /* ignore */
             }
         }
         if (enabled('itunes')) {
             try {
-                const itunes = await itunesSearch(keyword, limit);
+                const itunes = await itunesSearch(keyword, limit, signal);
                 if (itunes.length) {
                     groups.itunes = itunes.map((c) => brief(c, reference ? pickBest(reference, [c], { min: 0 }).bestScore : 0));
                     order.push('itunes');
                 }
-            } catch {
+            } catch (err) {
+                if (isAbort(err)) throw err;
                 /* ignore */
             }
         }
         return { ok: true, keyword, groups, order };
     }
 
-    async function listMatches(track) {
-        const { groups, order } = await searchAll(searchKeyword(track), { limit: 12, reference: track });
-        return { ok: true, keyword: searchKeyword(track), matches: groups, order };
+    async function listMatches(track, opts = {}) {
+        const keyword = searchKeyword(track);
+        const { groups, order } = await searchAll(keyword, { limit: 12, reference: track, signal: opts.signal });
+        return { ok: true, keyword, matches: groups, order };
     }
 
-    async function importLink(url) {
+    async function importLink(url, opts = {}) {
+        const signal = opts.signal;
         const p = parseMusicLink(url);
         if (!p.ok) return { ok: false, message: p.message };
         if (p.platform !== 'netease') {
@@ -331,12 +348,15 @@ export function createDirect(settings) {
         if (!KIND_NAME[p.kind]) return { ok: false, message: '这种网易云链接暂不支持（支持歌单 / 专辑 / 单曲）' };
         let lastError = '';
         for (const src of sources()) {
+            if (!healthy(src)) continue;
             try {
-                const list = await fetchList(src, { server: 'netease', type: p.kind, id: p.id });
+                const list = await fetchList(src, { server: 'netease', type: p.kind, id: p.id }, signal);
                 if (!list.length) continue;
                 const tracks = list.map((it) => candOf(src, it, 'netease')).map((c) => ({ title: c.title, artist: c.artist, album: c.album, duration: c.duration, cover: c.cover, platform: 'netease', ids: c.ids }));
                 return { ok: true, platform: 'netease', kind: p.kind, name: `网易云${KIND_NAME[p.kind]}`, owner: '', cover: tracks[0]?.cover || '', count: tracks.length, tracks, url };
             } catch (err) {
+                if (isAbort(err)) throw err;
+                markBad(src);
                 lastError = err.message;
             }
         }
@@ -344,6 +364,7 @@ export function createDirect(settings) {
     }
 
     async function resolve(track, opts = {}) {
+        const signal = opts.signal;
         const started = Date.now();
         const streams = [];
         const matches = {};
@@ -365,7 +386,8 @@ export function createDirect(settings) {
         if (neId && usePublic) {
             let n = 0;
             for (const src of sources()) {
-                const s = await publicStream(src, { source: 'netease', via: src.id, ids: { id: String(neId) }, duration: track.duration }, track.duration);
+                if (!healthy(src)) continue;
+                const s = await publicStream(src, { source: 'netease', via: src.id, ids: { id: String(neId) }, duration: track.duration }, track.duration, signal);
                 if (s?.verified) push(s);
                 if (s?.verified && !s.trial && ++n >= 2) break;
             }
@@ -374,14 +396,14 @@ export function createDirect(settings) {
         // 3. 按歌名歌手搜，挑最像的
         if (!streams.some((s) => s.verified && !s.trial)) {
             const keyword = searchKeyword(track);
-            const list = await publicSearch(keyword, 10);
+            const list = await publicSearch(keyword, 10, signal);
             if (list.length) {
                 const { all } = pickBest(track, list, { min: 0 });
                 matches.netease = all.slice(0, 12).map((x) => brief(x.cand, x.score));
                 for (const { cand } of all) {
                     if (streams.length >= 3) break;
                     if (String(cand.ids.id) === String(neId) && streams.some((s) => s.verified)) continue;
-                    const s = await publicStream(sources().find((x) => x.id === cand.via) || sources()[0], cand, track.duration);
+                    const s = await publicStream(sources().find((x) => x.id === cand.via) || sources()[0], cand, track.duration, signal);
                     if (s) push(s);
                 }
             } else notes.push('公共音源没搜到这首歌');
@@ -391,17 +413,18 @@ export function createDirect(settings) {
         if (enabled('gdstudio') && !streams.some((s) => s.verified && !s.trial)) {
             for (const source of ['netease', 'joox']) {
                 try {
-                    const list = await gdSearch(searchKeyword(track), source, 10);
+                    const list = await gdSearch(searchKeyword(track), source, 10, signal);
                     if (!list.length) continue;
                     const { best, all } = pickBest(track, list, { min: 60 });
                     matches[source] = all.slice(0, 12).map((x) => brief(x.cand, x.score));
                     if (!best) continue;
-                    const s = await gdStream(best);
+                    const s = await gdStream(best, signal);
                     if (s) {
                         push(s);
                         if (!s.trial) break;
                     }
                 } catch (err) {
+                    if (isAbort(err)) throw err;
                     notes.push(`GD音乐台：${cut(err.message, 60)}`);
                     break;
                 }
@@ -411,7 +434,7 @@ export function createDirect(settings) {
         // 5. iTunes 30 秒试听：主流平台都拿不到时，至少让人听到一段
         if (enabled('itunes') && !streams.some((s) => s.verified && !s.trial)) {
             try {
-                const list = await itunesSearch(searchKeyword(track), 10);
+                const list = await itunesSearch(searchKeyword(track), 10, signal);
                 if (list.length) {
                     const { best, all } = pickBest(track, list, { min: 65 });
                     matches.itunes = all.slice(0, 12).map((x) => brief(x.cand, x.score));
@@ -420,6 +443,7 @@ export function createDirect(settings) {
                     }
                 }
             } catch (err) {
+                if (isAbort(err)) throw err;
                 notes.push(`iTunes：${cut(err.message, 60)}`);
             }
         }
@@ -430,26 +454,41 @@ export function createDirect(settings) {
         return { ok: streams.length > 0, trialOnly, streams, matches, keyword: searchKeyword(track), notes, elapsedMs: Date.now() - started, mode: 'direct' };
     }
 
-    async function lyric(track) {
+    async function lyric(track, opts = {}) {
+        const signal = opts.signal;
         const cand = { source: 'netease', via: '', ids: track?.ids?.netease?.id ? { id: String(track.ids.netease.id) } : {} };
         if (cand.ids.id) {
-            const l = await publicLyric(cand);
+            const l = await publicLyric(cand, signal);
             if (l) return l;
         }
         if (enabled('gdstudio') && gdQuotaLeft() > 2) {
             try {
-                const list = await gdSearch(searchKeyword(track), 'netease', 5);
+                const list = await gdSearch(searchKeyword(track), 'netease', 5, signal);
                 const { best } = pickBest(track, list, { min: 60 });
                 if (best) {
-                    const data = await gd({ types: 'lyric', source: 'netease', id: best.ids.lyricId || best.ids.id });
+                    const data = await gd({ types: 'lyric', source: 'netease', id: best.ids.lyricId || best.ids.id }, signal);
                     if (data?.lyric) return { lrc: data.lyric, tlyric: data.tlyric || '', source: 'gdstudio' };
                 }
-            } catch {
+            } catch (err) {
+                if (isAbort(err)) throw err;
                 /* ignore */
             }
         }
         return null;
     }
 
-    return { sources, searchAll, listMatches, importLink, resolve, lyric, gdQuotaLeft, clearCaches: () => linkCache.clear() };
+    return {
+        sources,
+        searchAll,
+        listMatches,
+        importLink,
+        resolve,
+        lyric,
+        gdQuotaLeft,
+        /** 拉黑的音源也一起恢复，给「清空缓存 / 重新检测」用。 */
+        clearCaches: () => {
+            linkCache.clear();
+            health.clear();
+        },
+    };
 }

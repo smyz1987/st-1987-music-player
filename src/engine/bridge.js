@@ -52,7 +52,7 @@ export function createBridge(host) {
         probing = null;
     }
 
-    async function post(path, body, timeout = 90000) {
+    async function post(path, body, timeout = 90000, signal) {
         const st = await probe();
         if (!st) {
             const err = new Error('NO_PLUGIN');
@@ -61,8 +61,9 @@ export function createBridge(host) {
         }
         let r;
         try {
-            r = await fetchWithTimeout(`${API_BASE}${path}`, { method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}), cache: 'no-store' }, timeout);
+            r = await fetchWithTimeout(`${API_BASE}${path}`, { method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}), cache: 'no-store', signal }, timeout);
         } catch (e) {
+            if (e?.name === 'AbortError' || e?.code === 'ABORT_ERR') throw e;
             const err = new Error(e?.name === 'AbortError' ? '音乐引擎响应超时' : '连不上音乐引擎');
             err.code = 'NETWORK';
             throw err;
@@ -101,11 +102,11 @@ export function createBridge(host) {
         get info() {
             return status || null;
         },
-        importLink: (url) => post('/import', { url }, 120000),
-        search: (keyword, opts = {}) => post('/search', { keyword, sources: opts.sources, limit: opts.limit, reference: opts.reference }, 60000),
-        resolve: (track, opts = {}) => post('/resolve', { track, sources: opts.sources, deep: opts.deep, noCache: opts.noCache }, 120000),
-        matches: (track, opts = {}) => post('/matches', { track, sources: opts.sources }, 60000),
-        lyric: (track) => post('/lyric', { track }, 40000),
+        importLink: (url, opts = {}) => post('/import', { url }, 120000, opts.signal),
+        search: (keyword, opts = {}) => post('/search', { keyword, sources: opts.sources, limit: opts.limit, reference: opts.reference }, 60000, opts.signal),
+        resolve: (track, opts = {}) => post('/resolve', { track, sources: opts.sources, deep: opts.deep, noCache: opts.noCache }, 120000, opts.signal),
+        matches: (track, opts = {}) => post('/matches', { track, sources: opts.sources }, 60000, opts.signal),
+        lyric: (track, opts = {}) => post('/lyric', { track }, 40000, opts.signal),
         clearCache: () => post('/cache/clear', {}, 15000),
     };
 }

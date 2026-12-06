@@ -112,12 +112,16 @@ export function createApp(host) {
         setCustomCover: async (file) => {
             const r = await setCustomCover(file);
             customCover = r.ok ? ((await getCustomCover()) || '') : customCover;
+            player.setArtwork(customCover);
             return r;
         },
         clearCustomCover: async () => {
             await clearCustomCover();
             customCover = '';
+            player.setArtwork('');
         },
+        onLyricStyle: () => lyricView?.applyStyle(),
+        confirmRemove: async (count) => confirmLike(`从列表里删除选中的 ${count} 首歌？`, '删除', '取消'),
         openList: () => panels?.toggle('list'),
         openSearch: () => panels?.open('search'),
         openSwap: (track) => panels?.swapFor(track),
@@ -168,12 +172,14 @@ export function createApp(host) {
             clearTimeout(sleepTimer);
             sleepTimer = null;
             if (!minutes) return toast('已取消睡眠定时', 'info');
+            // 最后 5 秒开始淡出，到点刚好静音暂停
+            const fadeMs = 5000;
+            const at = Math.max(0, minutes * 60000 - fadeMs);
             sleepTimer = setTimeout(() => {
                 sleepTimer = null;
-                player.audio.pause();
-                toast('睡眠时间到，已暂停播放', 'info');
-            }, minutes * 60000);
-            toast(`${minutes} 分钟后停止播放（右键播放器 → 睡眠定时 可以取消）`, 'success');
+                player.fadeOutAndPause(fadeMs).then(() => toast('睡眠时间到，已暂停播放', 'info'));
+            }, at);
+            toast(`${minutes} 分钟后停止播放（最后 5 秒淡出；右键播放器 → 睡眠定时 可以取消）`, 'success');
         },
         hide: () => setPlayerVisible(false),
         getOpeningBinding: (id) => chat?.getOpeningBinding(id),
@@ -279,6 +285,7 @@ export function createApp(host) {
             .then((c) => {
                 customCover = c || '';
                 view?.render();
+                player.setArtwork(customCover);
             })
             .catch(() => {});
         build();

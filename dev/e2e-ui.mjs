@@ -210,7 +210,7 @@ try {
     await session.clickSelector('#h-settings');
     await sleep(400);
     const setting = await ev(`(() => { const root = document.querySelector('#mp1987-settings-root'); const r = root.getBoundingClientRect(); return { cards: root.querySelectorAll('.mp1987-set-card').length, badge: root.querySelector('.mp1987-badge')?.textContent, sources: root.querySelectorAll('.mp1987-src').length, inView: r.width > 300 && r.right <= innerWidth + 1 }; })()`);
-    check('设置面板渲染（8 张卡片、8 个音源、已连接插件）', setting.cards === 8 && setting.sources === 8 && /已连接/.test(setting.badge), JSON.stringify(setting));
+    check('设置面板渲染（9 张卡片、8 个音源、已连接插件）', setting.cards === 9 && setting.sources === 8 && /已连接/.test(setting.badge), JSON.stringify(setting));
     await shotEl(`10-settings${SFX}.png`, '#extensions_settings2', { pad: 6, scale: 1.5 });
     // 关一个音源
     await ev(`document.querySelector('#mp1987-settings-root input[data-src-toggle="gdstudio"]').click()`);

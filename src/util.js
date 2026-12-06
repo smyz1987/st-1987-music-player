@@ -262,6 +262,18 @@ export async function copyText(text) {
 
 export const isTouch = () => window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
 
+/** 刘海屏 / 手势条的安全区（px）；CSS 里没定义时都是 0。 */
+export function safeInsets() {
+    const cs = getComputedStyle(document.documentElement);
+    const px = (name) => parseFloat(cs.getPropertyValue(name)) || 0;
+    return {
+        top: px('--mp1987-safe-top'),
+        right: px('--mp1987-safe-right'),
+        bottom: px('--mp1987-safe-bottom'),
+        left: px('--mp1987-safe-left'),
+    };
+}
+
 /** 弹出一个小菜单（替代右键菜单），点击外部关闭。 */
 export function showMenu(anchor, items, { doc = document } = {}) {
     closeMenu();
