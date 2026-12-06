@@ -129,6 +129,8 @@ export function createLyricsView({ view, player, lyrics, settings }) {
         btnTrans.classList.toggle('active', Boolean(cfg.showTranslation));
         btnTrans.title = cfg.showTranslation ? '翻译：开（点击关闭）' : '翻译：关（点击打开）';
         renderOffset();
+        // 歌词换到左边 / 右边时，播放器的展开方向也跟着换
+        view.refreshDirection?.();
     }
 
     /** 字号 / 行距：写成 CSS 变量，面板和悬浮歌词共用。 */

@@ -16,7 +16,10 @@ const LOOSE_TAG = '\\[\\s*点一首歌\\s*[:：]\\s*([^\\[\\]]+?)\\s*\\]';
 /** 「歌名 - 歌手」「歌名 — 歌手」「歌名+歌手」→ {title, artist}；只有歌名也行。 */
 export function splitTagContent(raw) {
     const s = String(raw ?? '').trim();
-    const m = s.match(/^(.{1,120}?)\s*[-－—–＋+]\s*(.{1,80})$/);
+    // 优先用「空格 + 连字符 + 空格」分，避免把 A-Lin 这类带连字符的名字拆坏
+    let m = s.match(/^(.{1,120}?)\s+[-－—–]\s+(.{1,80})$/);
+    if (!m) m = s.match(/^(.{1,120}?)\s*[＋+]\s*(.{1,80})$/);
+    if (!m && (s.match(/[-－—–]/g) || []).length === 1) m = s.match(/^(.{1,120}?)\s*[-－—–]\s*(.{1,80})$/);
     if (m && m[1].trim() && m[2].trim()) return { title: m[1].trim(), artist: m[2].trim() };
     return { title: s, artist: '' };
 }
@@ -28,6 +31,7 @@ export function parseSmartPick(raw) {
     s = s.split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
     s = s
         .replace(/^\[?\s*点一首歌\s*[:：]\s*/i, '')
+        .replace(/^(推荐(歌曲)?|歌名|曲名|歌曲)\s*[:：]\s*/i, '')
         .replace(/\]\s*$/, '')
         .replace(/^["'“”‘’「」《【]+|["'“”‘’「」》】]+$/g, '')
         .trim();
@@ -279,7 +283,8 @@ export function createChatIntegration({ host, settings, store, player, toast = (
             }
             if (!track) return null;
             toast(`AI 配乐：${track.title}${track.artist ? ` - ${track.artist}` : ''}`, 'info');
-            if (autoplay && cfg().autoplay && isVisible() && player.track?.id !== track.id) player.play(track.id);
+            // 这个功能本身就是「按剧情自动放」，不受「点歌自动播放」开关影响
+            if (autoplay && isVisible() && player.track?.id !== track.id) player.play(track.id);
             return track;
         } catch (err) {
             if (err?.message === 'timeout') toast('AI 配乐超时，这次先不切歌', 'warning');

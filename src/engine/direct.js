@@ -200,7 +200,7 @@ export function createDirect(settings) {
                 if (r.ok && /\[\d{1,3}:\d{1,2}/.test(text)) return { lrc: text, tlyric: '', source: src.id };
             } catch (err) {
                 if (isAbort(err)) throw err;
-                markBad(src);
+                // 某首歌没歌词很常见（纯音乐 / 版权限制），不能因此把整个音源拉黑
                 /* 换下一家 */
             }
         }

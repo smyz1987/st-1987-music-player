@@ -40,6 +40,8 @@ export function createPlayer({ engine, settings, store }) {
     /** 当前解析请求的取消句柄：换歌 / 停止 / 销毁时把上一个请求中止掉。 */
     let resolveCtrl = null;
     let fadeTimer = null;
+    let fadeOutTimer = null;
+    let fadeSession = 0;
 
     const pb = () => settings.state.playback;
     const emitState = () => bus.emit('state', snapshot());
@@ -55,6 +57,16 @@ export function createPlayer({ engine, settings, store }) {
             clearInterval(fadeTimer);
             fadeTimer = null;
         }
+    }
+
+    /** 取消「睡眠淡出并暂停」：用户主动换歌 / 停止时调用，避免定时器把新歌也停掉。 */
+    function cancelFadeOut() {
+        fadeSession++;
+        if (fadeOutTimer) {
+            clearTimeout(fadeOutTimer);
+            fadeOutTimer = null;
+        }
+        cancelFade();
     }
 
     /** 换歌时轻轻淡入，避免一上来就轰的一声。 */
@@ -81,19 +93,31 @@ export function createPlayer({ engine, settings, store }) {
             return Promise.resolve();
         }
         return new Promise((resolve) => {
+            const session = ++fadeSession;
+            let done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                if (fadeOutTimer) {
+                    clearTimeout(fadeOutTimer);
+                    fadeOutTimer = null;
+                }
+                cancelFade();
+                audio.pause();
+                audio.volume = targetVolume();
+                resolve();
+            };
             cancelFade();
             const from = audio.volume;
             const started = Date.now();
             fadeTimer = setInterval(() => {
+                if (session !== fadeSession) return;
                 const k = Math.min(1, (Date.now() - started) / Math.max(200, ms));
                 audio.volume = from * (1 - k);
-                if (k >= 1) {
-                    cancelFade();
-                    audio.pause();
-                    audio.volume = targetVolume();
-                    resolve();
-                }
+                if (k >= 1) finish();
             }, 40);
+            // 兜底：就算用户中途拖了音量条（cancelFade 会停掉动画），到点也要暂停
+            fadeOutTimer = setTimeout(finish, Math.max(200, ms) + 150);
         });
     }
 
@@ -278,10 +302,10 @@ export function createPlayer({ engine, settings, store }) {
         const index = typeof target === 'string' ? store.indexOf(target) : Number(target);
         const track = store.all[index];
         if (!track) return false;
-        // 换歌：先中止上一次还在跑的解析，再把音量恢复成设置值
+        // 换歌：先中止上一次还在跑的解析，把睡眠淡出取消掉，再把音量恢复成设置值
         resolveCtrl?.abort();
         resolveCtrl = new AbortController();
-        cancelFade();
+        cancelFadeOut();
         applyVolume();
         const token = ++S.token;
         S.track = track;
@@ -316,7 +340,7 @@ export function createPlayer({ engine, settings, store }) {
     function stop() {
         resolveCtrl?.abort();
         resolveCtrl = null;
-        cancelFade();
+        cancelFadeOut();
         S.token++;
         S.status = 'idle';
         S.track = null;

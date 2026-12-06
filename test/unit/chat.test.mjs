@@ -51,6 +51,13 @@ test('parseSmartPick: 模型返回的一行「歌名 - 歌手」', () => {
     assert.deepEqual(parseSmartPick('[点一首歌: 起风了 - 买辣椒也用券]'), { title: '起风了', artist: '买辣椒也用券' });
     assert.deepEqual(parseSmartPick('「夜曲 — 周杰伦」\n这首歌很合适'), { title: '夜曲', artist: '周杰伦' });
     assert.deepEqual(parseSmartPick('《海底》'), { title: '海底', artist: '' });
+    assert.deepEqual(parseSmartPick('推荐歌曲：晴天 - 周杰伦'), { title: '晴天', artist: '周杰伦' });
+});
+
+test('splitTagContent: 优先按「空格 + 连字符 + 空格」分，不拆坏 A-Lin', () => {
+    assert.deepEqual(splitTagContent('A-Lin - 给我一个理由忘记'), { title: 'A-Lin', artist: '给我一个理由忘记' });
+    assert.deepEqual(splitTagContent('周杰伦-晴天'), { title: '周杰伦', artist: '晴天' });
+    assert.deepEqual(splitTagContent('夜曲 + 周杰伦'), { title: '夜曲', artist: '周杰伦' });
 });
 
 test('parseSmartPick: NONE / 空内容 / 超长内容返回 null', () => {

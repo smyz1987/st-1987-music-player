@@ -251,6 +251,13 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
         actions.onExpand?.(expanded);
     }
 
+    /** 悬浮歌词换边 / 窗口变化后，重新决定展开方向（展开状态下会顺带挪回屏幕内）。 */
+    function refreshDirection() {
+        const left = chooseDirection();
+        root.classList.toggle('expand-left', left);
+        if (isExpanded()) anchorFor(left);
+    }
+
     /** 面板往下弹会不会出屏幕？会就改成往上弹。 */
     function updatePanelsDirection(need = 300) {
         const rect = root.getBoundingClientRect();
@@ -754,6 +761,7 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
             renderState();
             actions.onMoved?.();
         },
+        refreshDirection,
         destroy() {
             clearTimeout(idleTimer);
             clearTimeout(volTimer);

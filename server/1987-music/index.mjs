@@ -28,7 +28,7 @@ export const info = {
     description: '1987音乐播放器的服务端引擎：多平台链接导入（网易云 / 酷狗 / 酷狗概念版 / QQ 音乐 / B 站）、多音源换源、歌词、音频中转',
 };
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.4.1';
 export const STREAM_PATH = '/api/plugins/1987-music/stream';
 
 /** 给设置面板「音源管理」用的说明。 */
