@@ -1173,7 +1173,7 @@
     left: 34px;
     right: 34px;
     bottom: 0;
-    height: 7px;
+    height: 5px;
     display: flex;
     align-items: flex-end;
     cursor: pointer;
@@ -2351,4 +2351,32 @@ body .mp1987-toast {
 .mp1987-diag-stream .mp1987-diag-meta {
     opacity: 0.75;
     font-size: 0.92em;
+}
+
+/* 直连提示条：可一键关掉，不再一直念叨 */
+.mp1987-mode-close {
+    background: none;
+    border: none;
+    margin: 0 0 0 6px;
+    padding: 0 4px;
+    color: inherit;
+    opacity: 0.6;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    vertical-align: middle;
+}
+.mp1987-mode-close:hover {
+    opacity: 1;
+}
+.mp1987-install-details {
+    margin-top: 6px;
+    font-size: calc(var(--mainFontSize) * 0.82);
+}
+.mp1987-install-details > summary {
+    cursor: pointer;
+    opacity: 0.85;
+}
+.mp1987-install-details[open] > summary {
+    margin-bottom: 2px;
 }

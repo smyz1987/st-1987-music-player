@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scanSongTags, splitTagContent } from '../../src/chat.js';
+import { scanSongTags, splitTagContent, parseSmartPick } from '../../src/chat.js';
 
 test('splitTagContent: 歌名 - 歌手 / 歌名+歌手 / 只有歌名', () => {
     assert.deepEqual(splitTagContent('晴天 - 周杰伦'), { title: '晴天', artist: '周杰伦' });
@@ -44,4 +44,18 @@ test('scanSongTags: 非法正则回退默认规则，普通文本不产生标签
     const tags = scanSongTags('[点一首歌: 晴天]', '([');
     assert.equal(tags.length, 1);
     assert.equal(tags[0].title, '晴天');
+});
+
+test('parseSmartPick: 模型返回的一行「歌名 - 歌手」', () => {
+    assert.deepEqual(parseSmartPick('晴天 - 周杰伦'), { title: '晴天', artist: '周杰伦' });
+    assert.deepEqual(parseSmartPick('[点一首歌: 起风了 - 买辣椒也用券]'), { title: '起风了', artist: '买辣椒也用券' });
+    assert.deepEqual(parseSmartPick('「夜曲 — 周杰伦」\n这首歌很合适'), { title: '夜曲', artist: '周杰伦' });
+    assert.deepEqual(parseSmartPick('《海底》'), { title: '海底', artist: '' });
+});
+
+test('parseSmartPick: NONE / 空内容 / 超长内容返回 null', () => {
+    assert.equal(parseSmartPick('NONE'), null);
+    assert.equal(parseSmartPick('none'), null);
+    assert.equal(parseSmartPick('   '), null);
+    assert.equal(parseSmartPick('a'.repeat(81)), null);
 });

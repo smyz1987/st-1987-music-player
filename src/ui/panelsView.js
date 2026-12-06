@@ -706,7 +706,7 @@ export function createPanelsView({ view, player, store, settings, engine, action
 
     function renderSearch() {
         if (!searchResult) {
-            searchList.innerHTML = `<div class="mp1987-empty">${engine.mode === 'direct' ? '没装服务端插件：这里只能搜网易云、JOOX 和 iTunes 试听。<br>装上插件后可以同时搜酷狗 / 酷我 / QQ / B站 / Audius。' : '输入歌名或歌手，回车搜索。<br>点结果直接播放，点 + 只加入列表。'}</div>`;
+            searchList.innerHTML = `<div class="mp1987-empty">${engine.mode === 'direct' ? '输入歌名或歌手搜索（直连模式：网易云 / JOOX / iTunes）。<br>装服务端插件后可以搜酷狗 / 酷我 / QQ / B站 / Audius。' : '输入歌名或歌手，回车搜索。<br>点结果直接播放，点 + 只加入列表。'}</div>`;
             return;
         }
         const groups = searchResult.groups || {};
@@ -913,18 +913,25 @@ export function createPanelsView({ view, player, store, settings, engine, action
     showTab('list');
     renderSearch();
 
-    /** 把引擎模式同步到界面上（没装服务端插件时给个提醒）。 */
+    /** 把引擎模式同步到界面上（没装服务端插件时给一行提示，可关掉）。 */
     function setEngineMode(mode) {
         const direct = mode !== 'plugin';
-        modeHint.hidden = !direct;
+        modeHint.hidden = !direct || st.modeHintDismissed;
         modeHint.innerHTML = direct
-            ? '现在<b>没装服务端插件</b>：只能导入网易云链接、只能搜网易云。装上后可以导入酷狗 / QQ / B 站链接并全平台换源。<a href="#" id="mp1987-mode-help">怎么装？</a>'
+            ? '直连模式：可搜网易云 / JOOX / iTunes。<a href="#" id="mp1987-mode-help">装插件解锁酷狗 / QQ / B 站</a><button type="button" class="mp1987-mode-close" title="不再提示">×</button>'
             : '';
         if (direct) {
             modeHint.querySelector('a')?.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 actions.onNeedPlugin?.();
+            });
+            modeHint.querySelector('.mp1987-mode-close')?.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                st.modeHintDismissed = true;
+                settings.save();
+                modeHint.hidden = true;
             });
         }
         if (!searchResult) renderSearch();

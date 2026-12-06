@@ -8,7 +8,7 @@
 // 注意酒馆的文件布局：extensions.js / events.js / popup.js 在 public/scripts/ 下（往上三级），
 // 而 script.js 在 public/ 根下（要往上四级）。
 import { extension_settings, getContext } from '../../../extensions.js';
-import { saveSettings, saveSettingsDebounced, getRequestHeaders } from '../../../../script.js';
+import { saveSettings, saveSettingsDebounced, getRequestHeaders, generateRaw, generateQuietPrompt } from '../../../../script.js';
 import { eventSource, event_types } from '../../../events.js';
 import { callGenericPopup, POPUP_TYPE, POPUP_RESULT } from '../../../popup.js';
 import { createApp } from './src/app.js';
@@ -38,6 +38,8 @@ function makeHost() {
         saveSettings: saveSettingsDebounced,
         getRequestHeaders,
         getContext,
+        generateRaw,
+        generateQuietPrompt,
         eventSource,
         eventTypes: event_types,
         toastr: typeof toastr !== 'undefined' ? toastr : null,

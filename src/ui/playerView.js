@@ -200,18 +200,21 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
     /** 往左展开时（封面在胶囊右端）封面左边缘允许的范围。 */
     const rangeLeft = () => [W_EXPANDED - W_COLLAPSED + 4, vw() - W_COLLAPSED - 4];
 
-    /** 往左展开还是往右展开：优先「悬浮歌词不在的那一侧」，放不下就换边。 */
+    /**
+     * 往左还是往右展开：和原版一致——悬浮歌词在左侧就向左展开，否则向右展开。
+     * 屏幕窄到某一侧放不下整条胶囊时，再退回「剩余空间更大的一边」。
+     */
     function chooseDirection() {
         const left = circleLeft();
         const [rl0, rl1] = rangeRight();
         const [ll0, ll1] = rangeLeft();
-        const fitsRight = left >= rl0 && left <= rl1;
-        const canLeft = ll0 <= ll1;
-        const fitsLeft = canLeft && left >= ll0 && left <= ll1;
-        if (canLeft && st.lyric.position === 'left') return true;
-        if (fitsRight) return false;
-        if (fitsLeft) return true;
-        if (!canLeft) return false; // 屏幕窄到没法往左展开
+        const fitsRight = rl0 <= rl1;
+        const fitsLeft = ll0 <= ll1;
+        const preferLeft = st.lyric.position === 'left';
+        if (preferLeft && fitsLeft) return true;
+        if (!preferLeft && fitsRight) return false;
+        if (fitsRight && !fitsLeft) return false;
+        if (fitsLeft && !fitsRight) return true;
         // 两边都放不下整条：挑剩下的空间大的那边
         return left + W_COLLAPSED - 4 > vw() - 4 - left;
     }

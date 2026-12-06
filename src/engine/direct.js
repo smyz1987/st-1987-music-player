@@ -342,7 +342,7 @@ export function createDirect(settings) {
                 ok: false,
                 code: 'NEED_PLUGIN',
                 platform: p.platform,
-                message: '不装服务端插件时只能解析网易云链接。要导入酷狗 / 酷狗概念版 / QQ 音乐 / B 站的链接，请按 README 把 server/1987-music 文件夹放进酒馆的 plugins 目录。',
+                message: '这个平台的链接需要服务端插件才能导入（扩展设置里有安装说明）。',
             };
         }
         if (!KIND_NAME[p.kind]) return { ok: false, message: '这种网易云链接暂不支持（支持歌单 / 专辑 / 单曲）' };

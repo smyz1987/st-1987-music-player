@@ -41,7 +41,7 @@ try {
     await ev(`document.querySelector('#mp1987-list-btn').click()`);
     await sleep(600);
     const hint = await ev(`(() => { const h = document.querySelector('#mp1987-mode-hint'); return { hidden: h.hidden, text: h.textContent.slice(0, 40) }; })()`);
-    check('列表里提示没装插件', hint.hidden === false && /没装服务端插件/.test(hint.text), JSON.stringify(hint));
+    check('列表里提示直连模式（可关闭）', hint.hidden === false && /直连模式/.test(hint.text) && /装插件/.test(hint.text), JSON.stringify(hint));
     const r = await session.send('Page.captureScreenshot', { format: 'png', clip: { x: 640, y: 300, width: 380, height: 410, scale: 2 } });
     fs.mkdirSync(OUT, { recursive: true });
     fs.writeFileSync(path.join(OUT, '20-direct-list.png'), Buffer.from(r.data, 'base64'));
@@ -75,7 +75,7 @@ try {
     await session.key('Enter', { keyCode: 13 });
     await session.waitFor(`[...document.querySelectorAll('#toast-container .toast-message')].some((x) => /服务端插件/.test(x.textContent))`, { timeout: 15000, label: '提示装插件' });
     const toast = await ev(`[...document.querySelectorAll('#toast-container .toast-message')].map((x) => x.textContent).find((x) => /服务端插件/.test(x))`);
-    check('酷狗链接给出「需要装服务端插件」的提示', /只能解析网易云链接/.test(toast), String(toast).slice(0, 60));
+    check('酷狗链接给出「需要服务端插件」的提示', /需要服务端插件/.test(toast) && /安装说明/.test(toast), String(toast).slice(0, 60));
 
     // 歌词
     await ev(`document.querySelector('#mp1987-list-btn').click()`);

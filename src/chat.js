@@ -21,6 +21,22 @@ export function splitTagContent(raw) {
     return { title: s, artist: '' };
 }
 
+/** 解析 AI 配乐返回的一行「歌名 - 歌手」；NONE / 空 / 无效内容返回 null。 */
+export function parseSmartPick(raw) {
+    let s = String(raw ?? '').trim();
+    if (!s) return null;
+    s = s.split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
+    s = s
+        .replace(/^\[?\s*点一首歌\s*[:：]\s*/i, '')
+        .replace(/\]\s*$/, '')
+        .replace(/^["'“”‘’「」《【]+|["'“”‘’「」》】]+$/g, '')
+        .trim();
+    if (!s || /^(none|null|无|没有)$/i.test(s)) return null;
+    const { title, artist } = splitTagContent(s);
+    if (!title || title.length > 80) return null;
+    return { title, artist };
+}
+
 /** 扫出一段文本里所有点歌标签 -> [{title, artist, exclude}]。 */
 export function scanSongTags(text, pattern = '') {
     let re;
@@ -50,6 +66,8 @@ export function createChatIntegration({ host, settings, store, player, toast = (
     const scanTimers = new Map();
     let lastSwipe = null;
     let started = false;
+    let smartBusy = false;
+    let lastSmartAt = 0;
 
     const ctx = () => host.getContext?.() || {};
     const chat = () => (Array.isArray(ctx().chat) ? ctx().chat : null);
@@ -177,6 +195,110 @@ export function createChatIntegration({ host, settings, store, player, toast = (
         return added.length;
     }
 
+    // -------------------------------------------------------------------------
+    // AI 配乐：分析最近剧情，自动挑一首贴合的歌
+    // -------------------------------------------------------------------------
+
+    /** 最近几段剧情，压成短文本喂给模型。 */
+    function recentPlot(limit = 6) {
+        const list = chat();
+        if (!list?.length) return '';
+        return list
+            .slice(-limit)
+            .filter((m) => m && !m.is_system && String(m.mes ?? '').trim())
+            .map((m) => {
+                const who = m.is_user ? '用户' : m.name || '角色';
+                return `${who}：${String(m.mes ?? '').replace(/\s+/g, ' ').trim().slice(0, 350)}`;
+            })
+            .join('\n');
+    }
+
+    function buildPickPrompt() {
+        const playlist = store.all.slice(0, 40).map((t) => `${t.title}${t.artist ? ` - ${t.artist}` : ''}`).join('\n');
+        return [
+            '你是酒馆里的 BGM 选曲助手。请根据下面最近的剧情，挑一首最贴合当前气氛的歌。',
+            '优先从「现有歌单」里选；如果都不合适，可以推荐一首真实存在的、能在音乐平台搜到的歌（华语流行优先，也可以是日语 / 英语）。',
+            '只输出一行：歌名 - 歌手。不要解释、不要引号、不要编号。如果剧情不适合放歌，只输出 NONE。',
+            '',
+            '【最近剧情】',
+            recentPlot(6) || '（还没有聊天内容）',
+            '',
+            '【现有歌单】',
+            playlist || '（空）',
+        ].join('\n');
+    }
+
+    function withTimeout(promise, ms) {
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('timeout')), ms);
+            promise.then(
+                (v) => {
+                    clearTimeout(timer);
+                    resolve(v);
+                },
+                (e) => {
+                    clearTimeout(timer);
+                    reject(e);
+                },
+            );
+        });
+    }
+
+    async function callModel(prompt) {
+        if (typeof host.generateRaw === 'function') return host.generateRaw({ prompt, responseLength: 40, trimNames: true });
+        if (typeof host.generateQuietPrompt === 'function') return host.generateQuietPrompt({ quietPrompt: prompt, responseLength: 40 });
+        throw new Error('no-model');
+    }
+
+    /**
+     * 让模型看最近剧情挑一首歌；返回选中的 track（没选出来返回 null）。
+     * 手动「试一次」和自动触发都走这里。
+     */
+    async function smartPickNow({ autoplay = false } = {}) {
+        if (smartBusy) return null;
+        if (!chat()?.length) {
+            toast('还没有聊天内容，没法根据剧情选歌', 'info');
+            return null;
+        }
+        if (typeof host.generateRaw !== 'function' && typeof host.generateQuietPrompt !== 'function') {
+            toast('当前酒馆版本不支持调用模型', 'warning');
+            return null;
+        }
+        smartBusy = true;
+        try {
+            const raw = await withTimeout(callModel(buildPickPrompt()), 30000);
+            const pick = parseSmartPick(raw);
+            if (!pick) return null;
+            const norm = (s) => String(s || '').toLowerCase().replace(/[\s·・,，.。()（）[\]【】]/g, '');
+            let track = store.all.find(
+                (t) => norm(t.title) === norm(pick.title) && (!pick.artist || norm(t.artist).includes(norm(pick.artist)) || norm(pick.artist).includes(norm(t.artist))),
+            );
+            if (!track) {
+                const { added } = store.add([normalizeTrack(pick)]);
+                track = added[0] || store.all.find((t) => norm(t.title) === norm(pick.title)) || null;
+            }
+            if (!track) return null;
+            toast(`AI 配乐：${track.title}${track.artist ? ` - ${track.artist}` : ''}`, 'info');
+            if (autoplay && cfg().autoplay && isVisible() && player.track?.id !== track.id) player.play(track.id);
+            return track;
+        } catch (err) {
+            if (err?.message === 'timeout') toast('AI 配乐超时，这次先不切歌', 'warning');
+            else if (err?.message !== 'no-model') console.warn('[1987music] AI 配乐失败', err);
+            return null;
+        } finally {
+            smartBusy = false;
+        }
+    }
+
+    /** 自动触发：间隔没到就不调模型，避免每句话都烧一次额度。 */
+    function maybeSmartPick() {
+        if (!cfg().smartPick) return;
+        const gap = Math.max(1, Number(cfg().smartPickGap) || 0) * 60000;
+        if (Date.now() - lastSmartAt < Math.max(60000, gap)) return;
+        lastSmartAt = Date.now();
+        smartPickNow({ autoplay: true });
+    }
+
     function onMessage(id, { user = false } = {}) {
         if (!started || !cfg().enabled) return;
         const list = chat();
@@ -195,7 +317,11 @@ export function createChatIntegration({ host, settings, store, player, toast = (
                 const msg = chat()?.[id];
                 if (!msg) return;
                 if (!user && msg.is_user) return;
-                scanAndAdd(msg.mes || '', { autoplay: isLast });
+                const text = msg.mes || '';
+                const hasTag = scanSongTags(text, cfg().pattern).length > 0;
+                scanAndAdd(text, { autoplay: isLast });
+                // 没写点歌标签时，才让 AI 按剧情自动挑一首
+                if (isLast && !user && !hasTag) maybeSmartPick();
             }, 2000),
         );
     }
@@ -222,6 +348,7 @@ export function createChatIntegration({ host, settings, store, player, toast = (
         on(t.USER_MESSAGE_RENDERED, (id) => onMessage(id, { user: true }));
         on(t.CHAT_CHANGED, () => {
             lastSwipe = null;
+            lastSmartAt = 0;
             setTimeout(() => checkOpeningBGM({ startup: true }), 500);
         });
         setTimeout(() => checkOpeningBGM({ startup: true }), 800);
@@ -246,6 +373,7 @@ export function createChatIntegration({ host, settings, store, player, toast = (
         toggleSilent,
         currentSwipe,
         scanAndAdd,
+        smartPickNow,
         /** 刚打开聊天 / 切换聊天时应该自动播放吗（没有任何开场白绑定时）。 */
         recheck: (opts) => checkOpeningBGM(opts),
         get started() {

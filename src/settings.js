@@ -15,7 +15,7 @@ export const DEFAULT_PLAYBACK = Object.freeze({
     autoSkipFailed: true,
     alwaysProxy: false,
 });
-export const DEFAULT_CHAT = Object.freeze({ enabled: true, autoplay: true, scanUser: false, pattern: '' });
+export const DEFAULT_CHAT = Object.freeze({ enabled: true, autoplay: true, scanUser: false, pattern: '', smartPick: false, smartPickGap: 3 });
 
 export function defaultSettings() {
     return {
@@ -28,6 +28,8 @@ export function defaultSettings() {
         theme: 'dihua',
         expanded: false,
         showPlayer: true,
+        /** 直连模式的提示条被手动关掉后不再打扰。 */
+        modeHintDismissed: false,
         /** 播放器位置 {left?, top?, right?}（px）；null = 用默认位置。 */
         pos: null,
         /** 断点：{id, time}。开了「接着上次位置播放」时用。 */
@@ -69,6 +71,9 @@ function sanitize(state) {
     state.lyric.fontSize = Number.isFinite(fontSize) ? Math.max(12, Math.min(20, Math.round(fontSize))) : 14;
     const lineGap = Number(state.lyric?.lineGap);
     state.lyric.lineGap = Number.isFinite(lineGap) ? Math.max(1, Math.min(2, Math.round(lineGap * 10) / 10)) : 1.3;
+    const smartGap = Number(state.chat?.smartPickGap);
+    state.chat.smartPickGap = Number.isFinite(smartGap) ? Math.max(0, Math.min(60, Math.round(smartGap))) : 3;
+    state.modeHintDismissed = Boolean(state.modeHintDismissed);
     return state;
 }
 

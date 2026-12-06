@@ -73,15 +73,16 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
         const quota = status ? `GD音乐台剩余额度：约 ${status.gdQuota} 次 / 5 分钟` : '';
         const install =
             mode === 'direct'
-                ? `<div class="mp1987-install">
-                        不装插件也能用：可以搜索、播放网易云的歌，导入网易云歌单。<br>
-                        想导入 <b>酷狗 / 酷狗概念版 / QQ 音乐 / B 站</b> 的链接，并且全平台换源（VIP 歌更容易找到完整版），需要装服务端插件：
-                        <ol style="margin:6px 0 0;padding-left:20px;line-height:1.8;">
-                            <li>把扩展目录里的 <code>server/1987-music</code> 整个文件夹复制到酒馆根目录的 <code>plugins</code> 文件夹里（和 <code>server.js</code> 同级，没有 <code>plugins</code> 就新建一个）；</li>
-                            <li>确认 <code>config.yaml</code> 里 <code>enableServerPlugins: true</code>；</li>
-                            <li>重启酒馆，刷新页面，再点下面的「重新检测」。</li>
-                        </ol>
-                    </div>`
+                ? `<details class="mp1987-install-details">
+                        <summary>想导入酷狗 / QQ / B 站链接、全平台换源？装服务端插件</summary>
+                        <div class="mp1987-install">
+                            <ol style="margin:4px 0 0;padding-left:20px;line-height:1.8;">
+                                <li>把扩展目录里的 <code>server/1987-music</code> 整个文件夹复制到酒馆根目录的 <code>plugins</code> 文件夹里（和 <code>server.js</code> 同级，没有 <code>plugins</code> 就新建一个）；</li>
+                                <li>确认 <code>config.yaml</code> 里 <code>enableServerPlugins: true</code>；</li>
+                                <li>重启酒馆，刷新页面，再点上面的「重新检测」。</li>
+                            </ol>
+                        </div>
+                    </details>`
                 : '';
         return `
             <div class="mp1987-set-card">
@@ -225,6 +226,13 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
                 <div class="mp1987-set-title">聊天联动</div>
                 <div class="mp1987-set-row">${check('chat.enabled', '识别点歌标签 <code>[点一首歌: 歌名 - 歌手]</code>', 'AI 回复里出现这个标签就自动加进列表。把这句话发给你的角色卡就能用：「想放歌的时候输出 [点一首歌: 歌名 - 歌手]」')}</div>
                 <div class="mp1987-set-row">${check('chat.autoplay', '点到新歌时自动播放（只在空闲时）')}</div>
+                <div class="mp1987-set-row">${check('chat.smartPick', '根据剧情自动选歌（会调用一次模型）', 'AI 回复里没有点歌标签时，让它看最近几段剧情，从歌单里挑一首最贴合的；歌单里没有就推荐一首真实存在的歌。默认关闭，避免意外消耗额度。')}</div>
+                <div class="mp1987-set-row between">
+                    <span class="mp1987-set-label">自动选歌最短间隔</span>
+                    <input type="number" class="text_pole" id="mp1987-smart-gap" min="0" max="60" step="1" value="${Math.max(0, Math.min(60, Math.round(Number(st.chat.smartPickGap) || 0)))}" style="width:72px">
+                    <span class="mp1987-set-help" style="margin:0">分钟</span>
+                </div>
+                <div class="mp1987-set-row">${btn('smart-try', '现在分析剧情选一首')}</div>
                 <div class="mp1987-set-row">${check('chat.scanUser', '也识别你自己发的消息')}</div>
                 <div class="mp1987-set-label" style="margin-top:2px">自定义标签写法（正则，留空用默认；两个分组 = 歌名 / 歌手）</div>
                 <input type="text" class="text_pole wide100p" id="mp1987-chat-pattern" value="${escapeHtml(st.chat.pattern || '')}" placeholder="\\[点一首歌[:：]\\s*(.+)\\s*-\\s*(.+)\\]" spellcheck="false">
@@ -334,6 +342,10 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
             if (val) val.textContent = st.lyric.lineGap.toFixed(1);
             settings.save();
             actions.onLyricStyle?.();
+        } else if (e.target.id === 'mp1987-smart-gap') {
+            const v = Number(e.target.value);
+            st.chat.smartPickGap = Number.isFinite(v) ? Math.max(0, Math.min(60, Math.round(v))) : 3;
+            settings.save();
         }
     });
 
@@ -406,6 +418,15 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
                 if (!diag) return;
                 const ok = await copyText(JSON.stringify(diag, null, 2));
                 actions.toast?.(ok ? '诊断结果已复制到剪贴板' : '复制失败', ok ? 'success' : 'error');
+                break;
+            }
+            case 'smart-try': {
+                if (typeof actions.smartPickNow !== 'function') {
+                    actions.toast?.('当前环境不支持调用模型', 'warning');
+                    break;
+                }
+                const track = await actions.smartPickNow();
+                if (!track) actions.toast?.('这次没选出合适的歌', 'info');
                 break;
             }
             case 'toggle-player':

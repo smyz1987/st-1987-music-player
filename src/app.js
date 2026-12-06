@@ -122,6 +122,7 @@ export function createApp(host) {
         },
         onLyricStyle: () => lyricView?.applyStyle(),
         confirmRemove: async (count) => confirmLike(`从列表里删除选中的 ${count} 首歌？`, '删除', '取消'),
+        smartPickNow: () => chat.smartPickNow({ autoplay: true }),
         openList: () => panels?.toggle('list'),
         openSearch: () => panels?.open('search'),
         openSwap: (track) => panels?.swapFor(track),
