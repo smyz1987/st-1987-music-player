@@ -145,6 +145,7 @@ export function createPlayer({ engine, settings, store }) {
                 S.status = autoplay ? 'playing' : 'paused';
                 if (S.track) store.update(S.track.id, { status: s.trial ? 'trial' : 'ok', via: [s.source, s.via].filter(Boolean).join('/') });
                 updateMediaSession(S.track, s);
+                setMediaState(S.status);
                 emitState();
                 return true;
             }
@@ -152,6 +153,7 @@ export function createPlayer({ engine, settings, store }) {
                 // 浏览器不让自动播放（用户还没和页面交互过）：停在待播状态
                 S.status = 'paused';
                 S.trialOnly = Boolean(s.trial);
+                setMediaState('paused');
                 emitState();
                 return true;
             }
@@ -251,6 +253,14 @@ export function createPlayer({ engine, settings, store }) {
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
+        if ('mediaSession' in navigator) {
+            try {
+                navigator.mediaSession.setPositionState();
+                navigator.mediaSession.playbackState = 'none';
+            } catch {
+                /* ignore */
+            }
+        }
         emitState();
     }
 
@@ -310,6 +320,7 @@ export function createPlayer({ engine, settings, store }) {
     function seek(sec) {
         if (!audio.getAttribute('src')) return;
         audio.currentTime = clamp(Number(sec) || 0, 0, Number.isFinite(audio.duration) ? audio.duration : sec);
+        updatePositionState();
     }
 
     /** 手动改用解析结果里的第 i 条地址（换源面板里的「改用」）。 */
@@ -366,7 +377,10 @@ export function createPlayer({ engine, settings, store }) {
             emitState();
         }
     };
-    const onTime = () => bus.emit('time', { current: audio.currentTime || 0, duration: duration(), buffered: audio.buffered.length ? audio.buffered.end(audio.buffered.length - 1) : 0 });
+    const onTime = () => {
+        bus.emit('time', { current: audio.currentTime || 0, duration: duration(), buffered: audio.buffered.length ? audio.buffered.end(audio.buffered.length - 1) : 0 });
+        updatePositionState();
+    };
 
     /** 播放中途断了：从断点换地址。 */
     const onRuntimeError = () => {
@@ -405,8 +419,29 @@ export function createPlayer({ engine, settings, store }) {
     audio.addEventListener('error', onRuntimeError);
     audio.addEventListener('waiting', onWaiting);
     audio.addEventListener('playing', clearStall);
+    audio.addEventListener('playing', updatePositionState);
     audio.addEventListener('pause', clearStall);
-    audio.addEventListener('loadedmetadata', () => bus.emit('time', { current: audio.currentTime || 0, duration: duration(), buffered: 0 }));
+    audio.addEventListener('loadedmetadata', () => {
+        bus.emit('time', { current: audio.currentTime || 0, duration: duration(), buffered: 0 });
+        updatePositionState();
+    });
+
+    /** 系统媒体面板 / 锁屏上的进度条（支持的话）。 */
+    function updatePositionState() {
+        const session = navigator.mediaSession;
+        if (!session || typeof session.setPositionState !== 'function') return;
+        const d = duration();
+        if (!Number.isFinite(d) || d <= 0) return;
+        try {
+            session.setPositionState({
+                duration: d,
+                playbackRate: audio.playbackRate || 1,
+                position: clamp(audio.currentTime || 0, 0, d),
+            });
+        } catch {
+            /* 有的浏览器只支持部分字段 */
+        }
+    }
 
     // 系统媒体控制（锁屏 / 耳机 / 键盘上的媒体键）
     function updateMediaSession(track, stream) {
@@ -441,6 +476,7 @@ export function createPlayer({ engine, settings, store }) {
         });
         set('seekbackward', () => seek(audio.currentTime - 10));
         set('seekforward', () => seek(audio.currentTime + 10));
+        set('stop', () => stop());
     }
 
     function destroy() {
@@ -452,6 +488,7 @@ export function createPlayer({ engine, settings, store }) {
         audio.removeEventListener('error', onRuntimeError);
         audio.removeEventListener('waiting', onWaiting);
         audio.removeEventListener('playing', clearStall);
+        audio.removeEventListener('playing', updatePositionState);
         audio.removeEventListener('pause', clearStall);
         clearStall();
         bus.clear();

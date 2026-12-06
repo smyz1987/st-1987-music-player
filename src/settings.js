@@ -7,7 +7,7 @@ import { SETTINGS_KEY, SOURCE_INFO, THEMES } from './constants.js';
 
 const THEME_IDS = THEMES.map((t) => t.id);
 
-export const DEFAULT_LYRIC = Object.freeze({ enabled: false, position: 'right', theme: 'light', showTranslation: true });
+export const DEFAULT_LYRIC = Object.freeze({ enabled: false, position: 'right', theme: 'light', showTranslation: true, offset: 0 });
 export const DEFAULT_PLAYBACK = Object.freeze({
     autoplayOnStart: true,
     resumePosition: false,
@@ -32,6 +32,8 @@ export function defaultSettings() {
         pos: null,
         /** 断点：{id, time}。开了「接着上次位置播放」时用。 */
         resume: null,
+        /** 最近播放：[{id, title, artist, at}]，最新的在前。 */
+        history: [],
         lyric: { ...DEFAULT_LYRIC },
         playback: { ...DEFAULT_PLAYBACK },
         sources: SOURCE_INFO.map((s) => s.id),
@@ -57,6 +59,9 @@ function sanitize(state) {
     if (!THEME_IDS.includes(state.theme)) state.theme = 'dihua';
     if (!Array.isArray(state.sources) || state.sources.length === 0) state.sources = SOURCE_INFO.map((s) => s.id);
     if (!Array.isArray(state.customSources)) state.customSources = [];
+    state.history = (Array.isArray(state.history) ? state.history : []).filter((h) => h && h.id).slice(0, 50);
+    const offset = Number(state.lyric?.offset);
+    state.lyric.offset = Number.isFinite(offset) ? Math.max(-10, Math.min(10, offset)) : 0;
     return state;
 }
 

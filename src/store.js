@@ -116,6 +116,25 @@ export function trackToLine(t) {
     return t.artist ? `${t.title}${ex}+${t.artist}` : `${t.title}${ex}`;
 }
 
+/** 播放历史最多保留多少条。 */
+export const HISTORY_LIMIT = 50;
+
+/**
+ * 记录一次播放：最新的排最前，同一首去重（重播会移到最前并更新时间），最多 50 条。
+ * 返回新数组，不修改传入的 history。
+ */
+export function pushHistory(history, track, at = Date.now()) {
+    const list = Array.isArray(history) ? history : [];
+    if (!track?.id) return list;
+    const entry = {
+        id: String(track.id),
+        title: String(track.title || ''),
+        artist: String(track.artist || ''),
+        at: Number(at) || Date.now(),
+    };
+    return [entry, ...list.filter((h) => h && h.id !== entry.id)].slice(0, HISTORY_LIMIT);
+}
+
 export function createStore(settings) {
     const bus = new Emitter();
     const state = () => settings.state;

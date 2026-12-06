@@ -380,6 +380,37 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
     makeDraggable(el.coverWrapper);
     makeDraggable(el.info);
 
+    // -------------------------------------------------------------------------
+    // 键盘快捷键：焦点在播放器里时生效，不打断聊天输入框
+    // -------------------------------------------------------------------------
+
+    root.tabIndex = -1;
+    root.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
+        root.focus({ preventScroll: true });
+    });
+    root.addEventListener('keydown', (e) => {
+        if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+        const t = e.target;
+        if (t.closest?.('input, textarea, select, [contenteditable="true"], button, a')) return;
+        // 封面本身是 role=button，空格 / 回车留给它处理「展开 / 收起」
+        if (t.closest?.('[role="button"]') && (e.key === ' ' || e.key === 'Enter')) return;
+        let handled = true;
+        if (e.key === ' ' || e.code === 'Space') player.toggle();
+        else if (e.key === 'ArrowLeft') player.prev();
+        else if (e.key === 'ArrowRight') player.next();
+        else if (e.key === 'ArrowUp') setVolume(st.volume + 0.05);
+        else if (e.key === 'ArrowDown') setVolume(st.volume - 0.05);
+        else if (e.key === 'm' || e.key === 'M') {
+            st.muted = !st.muted;
+            player.applyVolume();
+            renderVolume();
+            settings.save();
+        } else if (e.key === 'l' || e.key === 'L') actions.toggleLyrics?.();
+        else handled = false;
+        if (handled) e.preventDefault();
+    });
+
     const toggleCollapse = () => setExpanded(!isExpanded());
 
     el.coverWrapper.addEventListener('click', (e) => {
@@ -400,6 +431,7 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
 
     // 窗口大小变化时把播放器拉回屏幕里
     window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
     function onResize() {
         const p = getPos();
         if (!p) return;
@@ -723,6 +755,7 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
             clearTimeout(volTimer);
             savePos.cancel();
             window.removeEventListener('resize', onResize);
+            window.visualViewport?.removeEventListener('resize', onResize);
             root.remove();
         },
     };

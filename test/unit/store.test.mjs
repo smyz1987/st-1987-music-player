@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTrack, trackFromLine, parseBulkText, trackToLine, createStore } from '../../src/store.js';
+import { normalizeTrack, trackFromLine, parseBulkText, trackToLine, createStore, pushHistory, HISTORY_LIMIT } from '../../src/store.js';
 
 function makeStore() {
     const settings = { state: { tracks: [], mode: 'order' }, save() {} };
@@ -110,6 +110,29 @@ test('store: 导入纯文本歌单与错误提示', () => {
     assert.equal(r.added, 2);
     assert.equal(store.importText('   ').error, '内容是空的');
     assert.ok(store.importText('{坏 JSON').error.startsWith('JSON 解析失败'));
+});
+
+test('pushHistory: 最新在前、同一首去重、最多 50 条、不修改原数组', () => {
+    const original = [];
+    let history = original;
+    for (let i = 0; i < HISTORY_LIMIT + 5; i++) {
+        history = pushHistory(history, { id: `id${i}`, title: `T${i}`, artist: 'A' }, i + 1);
+    }
+    assert.equal(original.length, 0);
+    assert.equal(history.length, HISTORY_LIMIT);
+    assert.equal(history[0].id, `id${HISTORY_LIMIT + 4}`);
+    assert.equal(history[0].title, `T${HISTORY_LIMIT + 4}`);
+    assert.equal(history[0].at, HISTORY_LIMIT + 5);
+
+    const replay = pushHistory(history, { id: 'id10', title: 'T10', artist: 'A' }, 999);
+    assert.equal(replay.length, HISTORY_LIMIT);
+    assert.equal(replay[0].id, 'id10');
+    assert.equal(replay[0].at, 999);
+    assert.equal(replay.filter((h) => h.id === 'id10').length, 1);
+
+    // 没有 id 的歌曲直接忽略
+    assert.equal(pushHistory(history, null).length, HISTORY_LIMIT);
+    assert.equal(pushHistory(history, { title: '没有 id' }).length, HISTORY_LIMIT);
 });
 
 test('store: 上下移动不越界', () => {

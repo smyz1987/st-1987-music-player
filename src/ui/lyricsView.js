@@ -5,7 +5,7 @@
 
 import { LYRIC_POSITIONS } from '../constants.js';
 import { icon } from './icons.js';
-import { escapeHtml, splitLyricChars } from '../util.js';
+import { escapeHtml, splitLyricChars, clamp } from '../util.js';
 
 const LOVE_RE = /(爱情|愛情|love|爱|愛|사랑)/gi;
 const LOVE_WORDS = ['love', 'Love', 'LOVE', '사랑', '爱情', '愛情'];
@@ -19,6 +19,11 @@ export function createLyricsView({ view, player, lyrics, settings }) {
     panel.id = 'mp1987-lyrics-panel';
     panel.innerHTML = `
         <div class="mp1987-lyrics-toolbar">
+            <span class="mp1987-lrc-offset" title="歌词偏移：偏早调 +，偏晚调 −">
+                <button type="button" class="mp1987-tool-btn mp1987-tool-text" id="mp1987-lrc-off-dec" title="歌词提前 0.5 秒">−</button>
+                <button type="button" class="mp1987-tool-btn mp1987-lrc-off-val" id="mp1987-lrc-off-val" title="歌词偏移：0.0 秒（点数字归零）">0.0s</button>
+                <button type="button" class="mp1987-tool-btn mp1987-tool-text" id="mp1987-lrc-off-inc" title="歌词延后 0.5 秒">+</button>
+            </span>
             <button type="button" class="mp1987-tool-btn mp1987-tool-text" id="mp1987-lrc-trans" title="翻译开关">译</button>
             <button type="button" class="mp1987-tool-btn" id="mp1987-lrc-pos" title="切换悬浮位置">${icon('pos_right')}</button>
             <button type="button" class="mp1987-tool-btn" id="mp1987-lrc-theme" title="切换悬浮字体颜色">${icon('theme_light')}</button>
@@ -41,6 +46,9 @@ export function createLyricsView({ view, player, lyrics, settings }) {
     const btnTheme = btn('#mp1987-lrc-theme');
     const btnReload = btn('#mp1987-lrc-reload');
     const btnClose = btn('#mp1987-lrc-close');
+    const btnOffDec = btn('#mp1987-lrc-off-dec');
+    const btnOffInc = btn('#mp1987-lrc-off-inc');
+    const btnOffVal = btn('#mp1987-lrc-off-val');
 
     /** @type {HTMLElement[]} */
     let lineEls = [];
@@ -48,6 +56,41 @@ export function createLyricsView({ view, player, lyrics, settings }) {
     let activeIndex = -1;
     /** 实际使用的悬浮方向（见 fit()）。 */
     let fitted = '';
+    /** 上一次同步用的偏移，设置面板改了也能自动发现。 */
+    let lastOffset = null;
+
+    // -------------------------------------------------------------------------
+    // 歌词偏移（秒）：正数 = 歌词晚一点出，负数 = 提前
+    // -------------------------------------------------------------------------
+
+    const MAX_OFFSET = 10;
+    const getOffset = () => {
+        const v = Number(st.lyric?.offset);
+        return Number.isFinite(v) ? clamp(v, -MAX_OFFSET, MAX_OFFSET) : 0;
+    };
+
+    function renderOffset() {
+        const off = getOffset();
+        btnOffVal.textContent = off === 0 ? '0.0s' : `${off > 0 ? '+' : ''}${off.toFixed(1)}s`;
+        btnOffVal.classList.toggle('active', off !== 0);
+        btnOffVal.title = `歌词偏移：${off.toFixed(1)} 秒（点数字归零）`;
+        btnOffDec.disabled = off <= -MAX_OFFSET;
+        btnOffInc.disabled = off >= MAX_OFFSET;
+    }
+
+    function setOffset(v) {
+        const next = Math.round(clamp(Number(v) || 0, -MAX_OFFSET, MAX_OFFSET) * 10) / 10;
+        if (next === getOffset()) return;
+        st.lyric.offset = next;
+        settings.save();
+        lastOffset = next;
+        lyrics.state.index = -1; // 偏移变了，当前行要重新算
+        renderOffset();
+        if (lyrics.state.found) {
+            renderPanel();
+            tick(false);
+        }
+    }
 
     // -------------------------------------------------------------------------
     // 工具栏
@@ -78,6 +121,7 @@ export function createLyricsView({ view, player, lyrics, settings }) {
         btnTheme.innerHTML = icon(`theme_${cfg.theme}`);
         btnTrans.classList.toggle('active', Boolean(cfg.showTranslation));
         btnTrans.title = cfg.showTranslation ? '翻译：开（点击关闭）' : '翻译：关（点击打开）';
+        renderOffset();
     }
 
     btnPos.addEventListener('click', () => {
@@ -103,7 +147,19 @@ export function createLyricsView({ view, player, lyrics, settings }) {
         if (player.track) lyrics.load(player.track, { force: true });
     });
     btnClose.addEventListener('click', () => setEnabled(false));
-    for (const b of [btnTrans, btnPos, btnTheme, btnReload, btnClose]) b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    btnOffDec.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOffset(getOffset() - 0.5);
+    });
+    btnOffInc.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOffset(getOffset() + 0.5);
+    });
+    btnOffVal.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setOffset(0);
+    });
+    for (const b of [btnTrans, btnPos, btnTheme, btnReload, btnClose, btnOffDec, btnOffInc, btnOffVal]) b.addEventListener('pointerdown', (e) => e.stopPropagation());
 
     function setEnabled(on) {
         st.lyric.enabled = Boolean(on);
@@ -157,8 +213,11 @@ export function createLyricsView({ view, player, lyrics, settings }) {
             lineEls.push(div);
         }
         content.appendChild(pad);
-        // 进度已经在后半段了：先把当前行摆到中间，不做动画
-        const idx = lyrics.sync(player.time);
+        // 重建了节点：先按当前进度把当前行摆到中间，不做动画
+        const off = getOffset();
+        lastOffset = off;
+        lyrics.state.index = -1;
+        const idx = lyrics.sync(player.time + off);
         if (idx >= 0) markActive(idx, false);
     }
 
@@ -224,7 +283,14 @@ export function createLyricsView({ view, player, lyrics, settings }) {
     // -------------------------------------------------------------------------
 
     function tick(smooth = true) {
-        const idx = lyrics.sync(player.time);
+        const off = getOffset();
+        // 设置面板里改了偏移：这里自动跟上
+        if (off !== lastOffset) {
+            lastOffset = off;
+            lyrics.state.index = -1;
+            renderOffset();
+        }
+        const idx = lyrics.sync(player.time + off);
         if (idx < 0) return;
         if (lyrics.state.found) {
             markActive(idx, smooth);
@@ -268,6 +334,7 @@ export function createLyricsView({ view, player, lyrics, settings }) {
     view.el.coverWrapper.addEventListener('click', () => setTimeout(syncVisibility, 0));
 
     window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
     function onResize() {
         fit();
     }
@@ -284,6 +351,7 @@ export function createLyricsView({ view, player, lyrics, settings }) {
         destroy() {
             stopLoop();
             window.removeEventListener('resize', onResize);
+            window.visualViewport?.removeEventListener('resize', onResize);
             panel.remove();
             float.remove();
         },

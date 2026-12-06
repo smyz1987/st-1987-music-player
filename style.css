@@ -1549,6 +1549,32 @@
     max-width: 48%;
     font-size: 11px;
 }
+/* 最近播放 */
+.mp1987-recent-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px 4px;
+    flex-shrink: 0;
+}
+.mp1987-recent-head .mp1987-count {
+    flex: 1;
+}
+.mp1987-recent-time {
+    font-size: 10px;
+    color: var(--mp1987-subtext);
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+}
+.mp1987-recent-item {
+    padding-right: 6px;
+}
+
+/* 键盘焦点不要画默认外框 */
+.mp1987-player:focus {
+    outline: none;
+}
+
 .mp1987-player .mp1987-playlist-item.dragging {
     opacity: 0.35;
 }
@@ -1794,6 +1820,27 @@
 }
 .mp1987-tool-btn.active {
     color: var(--mp1987-accent);
+}
+.mp1987-tool-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+    transform: none;
+}
+/* 歌词偏移的一组小按钮 */
+.mp1987-lrc-offset {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+}
+.mp1987-lrc-off-val {
+    width: auto;
+    min-width: 34px;
+    height: 22px;
+    padding: 0 3px;
+    border-radius: 8px;
+    font-size: 10px;
+    font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    font-variant-numeric: tabular-nums;
 }
 .mp1987-lyrics-hint {
     padding: 44px 12px;

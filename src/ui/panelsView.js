@@ -11,6 +11,7 @@ import { parseBulkText } from '../store.js';
 const TABS = [
     ['list', '列表'],
     ['search', '搜索'],
+    ['recent', '最近'],
     ['swap', '换源'],
 ];
 /** 列表面板最多这么高；空间不够时由 layout() 压缩。 */
@@ -53,6 +54,14 @@ export function createPanelsView({ view, player, store, settings, engine, action
             <div class="mp1987-search-chips" id="mp1987-search-chips"></div>
             <div class="mp1987-playlist-list mp1987-search-list" id="mp1987-search-list"></div>
         </div>
+        <div class="mp1987-tabpage" data-page="recent">
+            <div class="mp1987-recent-head">
+                <span class="mp1987-set-label">最近播放</span>
+                <span class="mp1987-count" id="mp1987-recent-count"></span>
+                <button type="button" class="mp1987-mini-btn" id="mp1987-recent-clear" title="清空最近播放">清空</button>
+            </div>
+            <div class="mp1987-playlist-list" id="mp1987-recent-list"></div>
+        </div>
         <div class="mp1987-tabpage" data-page="swap">
             <div class="mp1987-swap-head" id="mp1987-swap-head"></div>
             <div class="mp1987-playlist-list" id="mp1987-swap-list"></div>
@@ -75,6 +84,8 @@ export function createPanelsView({ view, player, store, settings, engine, action
     const addBtnEl = $('mp1987-add-btn');
     const volumeInline = $('mp1987-volume-inline');
     const modeHint = $('mp1987-mode-hint');
+    const recentList = $('mp1987-recent-list');
+    const recentCount = $('mp1987-recent-count');
 
     let tab = 'list';
     let filterText = '';
@@ -107,6 +118,7 @@ export function createPanelsView({ view, player, store, settings, engine, action
         for (const b of tabButtons) b.classList.toggle('active', b.dataset.tab === tab);
         for (const p of pages) p.classList.toggle('show', p.dataset.page === tab);
         if (tab === 'list') renderList();
+        if (tab === 'recent') renderRecent();
         if (tab === 'swap') renderSwap();
         if (tab === 'search') setTimeout(() => searchInput.focus(), 50);
     }
@@ -149,6 +161,8 @@ export function createPanelsView({ view, player, store, settings, engine, action
 
     const onResize = () => { if (isOpen()) layout(); };
     window.addEventListener('resize', onResize);
+    // 手机键盘弹出 / 地址栏收缩时 window.innerHeight 不一定变，visualViewport 更准
+    window.visualViewport?.addEventListener('resize', onResize);
 
     // -------------------------------------------------------------------------
     // 列表
@@ -183,6 +197,80 @@ export function createPanelsView({ view, player, store, settings, engine, action
         const el = listEl.querySelector('.mp1987-playlist-item.active');
         if (el) el.scrollIntoView({ block: 'nearest' });
     }
+
+    // -------------------------------------------------------------------------
+    // 最近播放
+    // -------------------------------------------------------------------------
+
+    /** 「刚刚 / 5 分钟前 / 3 小时前 / 12-05」。 */
+    function timeAgo(ts) {
+        const t = Number(ts);
+        if (!Number.isFinite(t) || t <= 0) return '';
+        const diff = Date.now() - t;
+        if (diff < 60000) return '刚刚';
+        if (diff < 3600000) return `${Math.max(1, Math.floor(diff / 60000))} 分钟前`;
+        if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`;
+        const d = new Date(t);
+        return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function renderRecent() {
+        const history = Array.isArray(st.history) ? st.history : [];
+        recentCount.textContent = history.length ? `${history.length} 首` : '';
+        if (!history.length) {
+            recentList.innerHTML = '<div class="mp1987-empty">还没有播放记录。<br>播放过的歌会出现在这里，最多保留 50 首。</div>';
+            return;
+        }
+        const curId = player.track?.id;
+        recentList.innerHTML = history
+            .map((h, i) => {
+                const t = store.get(h.id);
+                const title = t?.title || h.title || '未知歌曲';
+                const artist = t?.artist || h.artist || '';
+                const missing = !t;
+                return (
+                    `<div class="mp1987-playlist-item mp1987-recent-item${h.id === curId ? ' active' : ''}" data-index="${i}" title="${escapeHtml(`${title} - ${artist}`)}">` +
+                    `<div class="mp1987-playlist-info"><span class="mp1987-pl-title">${escapeHtml(title)}</span><span class="mp1987-pl-artist">${escapeHtml(missing ? '已从列表移除' : artist || '未知歌手')}</span></div>` +
+                    (missing ? '<span class="mp1987-tag">已移除</span>' : `<span class="mp1987-recent-time">${escapeHtml(timeAgo(h.at))}</span>`) +
+                    `<button type="button" class="mp1987-playlist-btn mp1987-recent-del" title="从最近播放移除" tabindex="-1">${icon('close')}</button>` +
+                    '</div>'
+                );
+            })
+            .join('');
+    }
+
+    recentList.addEventListener('click', (e) => {
+        const row = e.target.closest('.mp1987-recent-item');
+        if (!row) return;
+        e.stopPropagation();
+        const i = Number(row.dataset.index);
+        const h = st.history?.[i];
+        if (!h) return;
+        if (e.target.closest('.mp1987-recent-del')) {
+            st.history = st.history.filter((_, idx) => idx !== i);
+            settings.save();
+            renderRecent();
+            return;
+        }
+        // 歌还在列表里就播；已经删掉了就用记录里的歌名歌手加回来再播
+        const t = store.get(h.id) || store.findDuplicate(h);
+        if (t) {
+            player.play(t.id);
+            return;
+        }
+        const { added } = store.add([{ title: h.title, artist: h.artist }]);
+        if (added[0]) player.play(added[0].id);
+        else actions.toast?.('这首歌已经不在列表里了', 'info');
+    });
+
+    $('mp1987-recent-clear').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!st.history?.length) return;
+        st.history = [];
+        settings.save();
+        renderRecent();
+        actions.toast?.('已清空最近播放', 'success');
+    });
 
     filterEl.addEventListener('input', () => {
         filterText = filterEl.value;
@@ -372,8 +460,18 @@ export function createPanelsView({ view, player, store, settings, engine, action
                 { label: '导出歌单（JSON）', icon: icon('download'), onClick: () => downloadText(`1987歌单-${new Date().toISOString().slice(0, 10)}.json`, store.toJSON()) },
                 { label: '导入歌单（JSON / 文本）', icon: icon('file'), onClick: fileImport },
                 '-',
+                {
+                    label: '清空最近播放',
+                    icon: icon('trash'),
+                    onClick: () => {
+                        st.history = [];
+                        settings.save();
+                        renderRecent();
+                        actions.toast?.('已清空最近播放', 'success');
+                    },
+                },
                 { label: `清空列表（${store.length} 首）`, icon: icon('trash'), danger: true, onClick: () => actions.confirmClear?.() },
-            ].filter((i) => !i || i.label),
+            ].filter((i) => i === '-' || (i && i.label)),
         );
     });
 
@@ -619,11 +717,13 @@ export function createPanelsView({ view, player, store, settings, engine, action
     store.bus.on('change', () => {
         if (tab === 'list') renderList();
         else if (tab === 'search') renderSearch();
+        else if (tab === 'recent') renderRecent();
     });
     store.bus.on('reorder', () => { if (tab === 'list') renderList(); });
     player.bus.on('state', (snap) => {
-        // 当前曲目的状态点 / 换源面板里的「在用」
+        // 当前曲目的状态点 / 换源面板里的「在用」/ 最近播放的高亮
         if (tab === 'list') renderList();
+        else if (tab === 'recent') renderRecent();
         else if (tab === 'swap' && swapData) renderSwap();
         if (snap.status === 'playing' && tab === 'list') scrollToCurrent();
     });
@@ -672,6 +772,7 @@ export function createPanelsView({ view, player, store, settings, engine, action
         },
         destroy() {
             window.removeEventListener('resize', onResize);
+            window.visualViewport?.removeEventListener('resize', onResize);
             panel.remove();
         },
     };

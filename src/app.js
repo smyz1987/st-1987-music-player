@@ -19,7 +19,7 @@
 import { clamp, copyText, throttle } from './util.js';
 import { sourceLabel } from './constants.js';
 import { createSettings } from './settings.js';
-import { createStore, trackToLine } from './store.js';
+import { createStore, trackToLine, pushHistory } from './store.js';
 import { createEngine } from './engine/index.js';
 import { createPlayer } from './player.js';
 import { createLyrics } from './lyrics.js';
@@ -209,6 +209,15 @@ export function createApp(host) {
     }
     const onPageHide = () => saveResume();
 
+    /** 真正开始出声时才记进「最近播放」。 */
+    function recordHistory(track) {
+        if (!track?.id) return;
+        const next = pushHistory(st.history, track);
+        if (!Array.isArray(next) || next === st.history) return;
+        st.history = next;
+        settings.save();
+    }
+
     // -------------------------------------------------------------------------
     // 组装
     // -------------------------------------------------------------------------
@@ -229,6 +238,7 @@ export function createApp(host) {
         });
         player.bus.on('time', throttle(trackResume, 3000));
         player.bus.on('state', (snap) => {
+            if (snap.status === 'playing' && snap.track) recordHistory(snap.track);
             if (snap.status === 'paused' && snap.track) saveResume();
         });
         player.bus.on('error', ({ message }) => {

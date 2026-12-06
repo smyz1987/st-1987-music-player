@@ -154,6 +154,20 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
                     ${btn('toggle-player', st.showPlayer ? '隐藏播放器' : '显示播放器')}
                     ${btn('reset-pos', '位置复位')}
                 </div>
+                <div class="mp1987-set-help">键盘快捷键（焦点在播放器里时）：空格 播放/暂停，← → 切歌，↑ ↓ 调音量，M 静音，L 开关歌词。</div>
+            </div>`;
+    }
+
+    function sectionLyrics() {
+        const off = Number(st.lyric.offset) || 0;
+        return `
+            <div class="mp1987-set-card">
+                <div class="mp1987-set-title">歌词</div>
+                <div class="mp1987-set-row between">
+                    <span class="mp1987-set-label">全局偏移（秒）</span>
+                    <input type="number" class="text_pole" id="mp1987-lyric-offset" min="-10" max="10" step="0.5" value="${off}" style="width:90px">
+                </div>
+                <div class="mp1987-set-help">歌词比声音出得早，就调大（+）；比声音晚，就调小（−）。也可以在歌词面板的工具栏里按 − / + 快速微调，点中间的数字归零。</div>
             </div>`;
     }
 
@@ -216,7 +230,7 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
     }
 
     function render() {
-        body.innerHTML = [sectionStatus(), sectionSources(), sectionPlayback(), sectionChat(), sectionBindings(), sectionData()].join('');
+        body.innerHTML = [sectionStatus(), sectionSources(), sectionPlayback(), sectionLyrics(), sectionChat(), sectionBindings(), sectionData()].join('');
     }
 
     // -------------------------------------------------------------------------
@@ -250,11 +264,17 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
             st.sources = list;
             settings.save();
             render();
+        } else if (t.id === 'mp1987-lyric-offset') {
+            t.value = String(st.lyric.offset);
         }
     });
     body.addEventListener('input', (e) => {
         if (e.target.id === 'mp1987-chat-pattern') {
             st.chat.pattern = e.target.value;
+            settings.save();
+        } else if (e.target.id === 'mp1987-lyric-offset') {
+            const v = Number(e.target.value);
+            st.lyric.offset = Number.isFinite(v) ? Math.max(-10, Math.min(10, Math.round(v * 10) / 10)) : 0;
             settings.save();
         }
     });
