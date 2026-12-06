@@ -313,6 +313,11 @@ export function createSettingsPanel({ settings, store, engine, actions = {} }) {
             render();
         } else if (t.matches('input[data-src-toggle]')) {
             const id = t.dataset.srcToggle;
+            if (!t.checked && st.sources.length <= 1) {
+                t.checked = true;
+                actions.toast?.('至少要留一个音源', 'warning');
+                return;
+            }
             const list = st.sources.filter((x) => x !== id);
             if (t.checked) list.push(id);
             st.sources = list;

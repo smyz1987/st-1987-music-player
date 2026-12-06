@@ -282,6 +282,7 @@ export function createChatIntegration({ host, settings, store, player, toast = (
                 track = added[0] || store.all.find((t) => norm(t.title) === norm(pick.title)) || null;
             }
             if (!track) return null;
+            lastSmartAt = Date.now();
             toast(`AI 配乐：${track.title}${track.artist ? ` - ${track.artist}` : ''}`, 'info');
             // 这个功能本身就是「按剧情自动放」，不受「点歌自动播放」开关影响
             if (autoplay && isVisible() && player.track?.id !== track.id) player.play(track.id);

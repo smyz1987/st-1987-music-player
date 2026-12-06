@@ -75,12 +75,12 @@ export function trackFromLine(line) {
     if (!s) return null;
     // 去掉行首的序号："1. 歌名" "3、歌名" "01 歌名"
     s = s.replace(/^\s*\d{1,3}\s*[.、．)）]\s*/, '');
-    if (s.includes('+')) return normalizeTrack(parsePlus(s));
-    // 「歌名 - 歌手」「歌名 — 歌手」（要求减号两边都有内容，避免误伤歌名里的连字符）
+    // 优先按「空格 + 连字符 + 空格」分，避免把 C++ / A-Lin 这类名字拆坏
     const m = s.match(/^(.+?)\s+[-－—–]\s+(.+)$/);
     if (m) {
         return normalizeTrack({ title: m[1].trim(), artist: m[2].trim(), exclude: [...excludesOf(m[1]), ...excludesOf(m[2])] });
     }
+    if (s.includes('+')) return normalizeTrack(parsePlus(s));
     return normalizeTrack({ title: s, exclude: excludesOf(s) });
 }
 

@@ -69,8 +69,8 @@ export function searchKeyword(track) {
     return `${core} ${track?.artist || ''}`.trim();
 }
 
-function trackKey(track, sources) {
-    return [normalizeText(track.title), normalizeText(track.artist || ''), track.duration || 0, JSON.stringify(track.ids || {}), JSON.stringify(track.exclude || []), sources.join(',')].join('|');
+function trackKey(track, sources, deep) {
+    return [normalizeText(track.title), normalizeText(track.artist || ''), track.duration || 0, JSON.stringify(track.ids || {}), JSON.stringify(track.exclude || []), sources.join(','), deep ? 1 : 0].join('|');
 }
 
 /** 实测一条地址能不能播，顺手把试听片段识别出来。 */
@@ -256,7 +256,7 @@ export async function resolveTrack(track, opts = {}) {
     const sources = (opts.sources?.length ? opts.sources : DEFAULT_SOURCES).filter((s) => ALL_SOURCES.includes(s));
     const deep = opts.deep !== false;
     const usePublic = sources.includes('public');
-    const key = trackKey(track, sources);
+    const key = trackKey(track, sources, deep);
     if (!opts.noCache) {
         const hit = cacheGet(key);
         if (hit) return { ...hit, cached: true };

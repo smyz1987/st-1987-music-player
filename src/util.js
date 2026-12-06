@@ -151,8 +151,25 @@ export class Emitter {
 export function fetchWithTimeout(url, options = {}, timeout = 15000) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeout);
-    const signal = options.signal ? AbortSignal.any([options.signal, ctrl.signal]) : ctrl.signal;
-    return fetch(url, { ...options, signal }).finally(() => clearTimeout(timer));
+    const outer = options.signal;
+    let onAbort = null;
+    let signal = ctrl.signal;
+    if (outer) {
+        if (typeof AbortSignal.any === 'function') {
+            signal = AbortSignal.any([outer, ctrl.signal]);
+        } else {
+            // 老浏览器没有 AbortSignal.any：手动把外部取消接到自己的 controller 上
+            if (outer.aborted) ctrl.abort(outer.reason);
+            else {
+                onAbort = () => ctrl.abort(outer.reason);
+                outer.addEventListener('abort', onAbort, { once: true });
+            }
+        }
+    }
+    return fetch(url, { ...options, signal }).finally(() => {
+        clearTimeout(timer);
+        if (onAbort) outer.removeEventListener('abort', onAbort);
+    });
 }
 
 /** 从文本里抽出所有链接（支持没写 http 的 www.xxx / music.163.com 等）。 */

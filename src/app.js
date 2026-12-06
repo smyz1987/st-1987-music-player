@@ -170,6 +170,8 @@ export function createApp(host) {
             toast('播放器位置已复位', 'success');
         },
         setSleep: (minutes) => {
+            // 如果上一次定时已经在淡出，先把淡出停掉并恢复音量
+            player.cancelFadeOut();
             clearTimeout(sleepTimer);
             sleepTimer = null;
             if (!minutes) return toast('已取消睡眠定时', 'info');

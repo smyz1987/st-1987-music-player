@@ -66,7 +66,10 @@ export function createPlayer({ engine, settings, store }) {
             clearTimeout(fadeOutTimer);
             fadeOutTimer = null;
         }
+        const hadFade = Boolean(fadeTimer);
         cancelFade();
+        // 淡出到一半被取消时把音量恢复成设置值，不然进度条和实际音量对不上
+        if (hadFade) audio.volume = targetVolume();
     }
 
     /** 换歌时轻轻淡入，避免一上来就轰的一声。 */
@@ -599,6 +602,22 @@ export function createPlayer({ engine, settings, store }) {
         audio.removeEventListener('playing', updatePositionState);
         audio.removeEventListener('pause', clearStall);
         clearStall();
+        // 扩展被关掉 / 热重载时，把系统媒体键交还回去，别让它们还指着已经销毁的播放器
+        if ('mediaSession' in navigator) {
+            for (const action of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto', 'seekbackward', 'seekforward', 'stop']) {
+                try {
+                    navigator.mediaSession.setActionHandler(action, null);
+                } catch {
+                    /* 浏览器不支持这个键 */
+                }
+            }
+            try {
+                navigator.mediaSession.metadata = null;
+                navigator.mediaSession.playbackState = 'none';
+            } catch {
+                /* ignore */
+            }
+        }
         bus.clear();
     }
 
@@ -645,6 +664,7 @@ export function createPlayer({ engine, settings, store }) {
         applyVolume,
         setArtwork,
         fadeOutAndPause,
+        cancelFadeOut,
         destroy,
     };
 }

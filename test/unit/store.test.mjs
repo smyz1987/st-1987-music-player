@@ -42,6 +42,9 @@ test('trackFromLine: 序号、「歌名 - 歌手」、「歌名+歌手」、排�
     const c = trackFromLine('纯歌名');
     assert.equal(c.title, '纯歌名');
     assert.equal(c.artist, '');
+    const d = trackFromLine('C++ - 某人');
+    assert.equal(d.title, 'C++');
+    assert.equal(d.artist, '某人');
 
     assert.equal(trackFromLine('   '), null);
 });
