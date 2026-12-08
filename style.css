@@ -733,6 +733,7 @@
 /* 信息与控制区域 */
 .mp1987-body {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -964,11 +965,43 @@
 /* 移动端适配：触摸设备或小屏幕始终显示删除按钮 */
 @media (pointer: coarse), (max-width: 768px) {
     .mp1987-playlist-btn { opacity: 0.6; }
-    /* 修正移动端默认位置（避开刘海和手势条） */
+    /* 手机上默认放在右下角，避开顶部标题栏和聊天标题 */
     .mp1987-player {
-        top: calc(120px + var(--mp1987-safe-top));
+        top: auto;
         right: calc(10px + var(--mp1987-safe-right));
-        bottom: auto;
+        bottom: calc(120px + var(--mp1987-safe-bottom));
+    }
+    /* 小屏手机（320/360）展开时不要顶出屏幕 */
+    .mp1987-player.expanded {
+        max-width: calc(100vw - 20px);
+    }
+    .mp1987-tab {
+        padding: 9px 10px 8px;
+        font-size: 12px;
+    }
+    .mp1987-playlist-btn {
+        width: 32px;
+        height: 32px;
+    }
+    .mp1987-tab-icon {
+        width: 32px;
+        height: 32px;
+    }
+    .mp1987-filter {
+        height: 34px;
+        font-size: 12px;
+    }
+    .mp1987-add-input {
+        font-size: 12px;
+    }
+    /* 注意：胶囊高度只有 60px，按钮上下 padding 不能再加大，否则会压到进度条 */
+    .mp1987-btn svg {
+        width: 20px;
+        height: 20px;
+    }
+    /* 手机上别用 hover 放大（点完会“粘住”，还会顶到进度条） */
+    .mp1987-btn:hover {
+        transform: none;
     }
 }
 .mp1987-playlist-item:hover .mp1987-playlist-btn { opacity: 0.8; }

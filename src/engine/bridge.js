@@ -27,11 +27,13 @@ export function createBridge(host) {
         if (probing) return probing;
         probing = (async () => {
             try {
-                const r = await fetchWithTimeout(`${API_BASE}/status`, { headers: headers(), cache: 'no-store' }, 8000);
+                // 加个时间戳，避免代理 / Service Worker 把「插件没装」的 404 缓存住
+                const r = await fetchWithTimeout(`${API_BASE}/status?t=${Date.now()}`, { headers: headers(), cache: 'no-store' }, 8000);
                 if (!r.ok) {
                     status = false;
-                    // 网络抖动 / 酒馆重启中：过一会儿再试一次
+                    // 网络抖动 / 酒馆重启 / 插件刚装上：过一会儿再探测一次
                     if (r.status >= 500 || r.status === 0) setTimeout(() => invalidate(), 60000);
+                    else if (r.status === 404) setTimeout(() => invalidate(), 30000);
                 } else {
                     const j = await r.json().catch(() => null);
                     status = j?.ok ? j : false;

@@ -27,7 +27,7 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
             <div class="mp1987-cover" id="mp1987-cover">${icon('note')}</div>
             <div class="mp1987-theme-float-btn" id="mp1987-theme-btn" title="切换主题">${icon('skin')}</div>
         </div>
-        <div class="mp1987-body">
+        <div class="mp1987-body mp1987-drag-handle" id="mp1987-body">
             <div class="mp1987-info mp1987-drag-handle" id="mp1987-info" title="按住可拖动">
                 <div class="mp1987-title" id="mp1987-title">未播放</div>
                 <div class="mp1987-artist" id="mp1987-artist"></div>
@@ -301,8 +301,8 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
     // 拖拽
     // -------------------------------------------------------------------------
 
-    /** @param {HTMLElement} handle */
-    function makeDraggable(handle) {
+    /** @param {HTMLElement} handle @param {{ ignore?: string }} [opts] 忽略落在控件上的按下（按钮、进度条等） */
+    function makeDraggable(handle, { ignore = '' } = {}) {
         let dragging = false;
         let moved = false;
         let startX = 0;
@@ -363,6 +363,8 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
             if (e.button !== 0) return;
             // 主题小按钮自己处理点击
             if (e.target.closest('.mp1987-theme-float-btn')) return;
+            // 按钮 / 进度条 / 音量条自己处理，不当拖动
+            if (ignore && e.target.closest(ignore)) return;
             dragging = true;
             moved = false;
             dx = dy = 0;
@@ -389,7 +391,8 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
 
     let justDragged = false;
     makeDraggable(el.coverWrapper);
-    makeDraggable(el.info);
+    // 展开后整块信息区都能拖（手机上标题行很矮，只按标题容易按空）
+    makeDraggable(el.body, { ignore: 'button, input, .mp1987-progress, .mp1987-volume-pop, .mp1987-volume-inline' });
 
     // -------------------------------------------------------------------------
     // 键盘快捷键：焦点在播放器里时生效，不打断聊天输入框
