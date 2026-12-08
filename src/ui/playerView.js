@@ -754,7 +754,16 @@ export function createPlayerView({ player, store, settings, host, actions = {} }
             if (p) {
                 // 屏幕变小了也不能让它跑到屏幕外
                 setPos(p.x, p.y, p.side, { save: false });
-            } else renderPos();
+            } else {
+                // 没存过位置时算一个默认位置（窄屏右下角、桌面右下角）。
+                // 不能用 CSS 的 bottom：有些酒馆主题会给 <html> 加 filter/transform，
+                // 这时 fixed 元素的包含块会变成 <html>（高度 0），bottom 定位会直接跑到屏幕外。
+                const safe = safeInsets();
+                const narrow = vw() <= 768;
+                const marginRight = narrow ? 10 : 50;
+                const marginBottom = narrow ? 120 : 100;
+                setPos(vw() - safe.right - marginRight - W_COLLAPSED, vh() - safe.bottom - marginBottom - W_COLLAPSED, 'left', { save: false });
+            }
             root.classList.toggle('expand-left', chooseDirection());
             if (st.expanded) {
                 root.classList.remove('collapsed');
